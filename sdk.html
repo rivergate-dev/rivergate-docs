@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F5F7EF" />
+    <meta name="description" content="Official Go, Java, Python, Rust and TypeScript clients for RiverGate APIs." />
+    <link rel="canonical" href="https://docs.rivergate.dev/sdk.html" />
+    <link rel="icon" type="image/svg+xml" href="rivergate-icon.svg" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <title>SDKs — Rivergate docs</title>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="docs-site-header">
+      <a class="docs-lockup" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="142" height="60" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="142" height="60" /></a>
+      <nav class="docs-header-nav" aria-label="Main navigation"><a href="https://rivergate.dev/">Home</a><a href="index.html" aria-current="page">Docs</a><a href="https://github.com/rivergate-dev/rivergate" class="docs-github">GitHub <span aria-hidden="true">↗</span></a><button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+    </header>
+    <div class="docs-layout">
+      <nav class="docs-sidebar" aria-label="Documentation navigation"><p class="sidebar-label">Get started</p><a href="index.html">Overview</a><a href="quickstart.html">Quickstart</a><p class="sidebar-label">Concepts</p><a href="concepts.html">Core concepts</a><a href="authentication.html">Authentication</a><a href="secrets.html">Secrets and access</a><a href="keys.html">Keys and encryption</a><a href="rotation.html">Rotation and credentials</a><a href="audit.html">Audit log</a><p class="sidebar-label">Build</p><a href="api.html">REST API</a><a href="cli.html">Command line</a><a href="sdk.html" aria-current="page">SDKs</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="iac.html">Infrastructure as code</a><p class="sidebar-label">Operate</p><a href="deployment.html">Deployment</a><a href="observability.html">Observability</a><a href="recovery.html">Backup and recovery</a><p class="sidebar-label">Security</p><a href="security.html">Security model</a></nav>
+      <main class="docs-main" id="main">
+        <p class="breadcrumbs"><a href="https://rivergate.dev/">Rivergate</a> / <a href="index.html">Docs</a> / Build / SDKs</p>
+        <h1>RiverGate SDKs</h1>
+        <p class="lead">Official clients for Go, Java, Python, Rust and TypeScript. Each SDK shares the same API contract and covers authentication, workload identity, ANUBIS secrets and KMS, and HORUS PKI.</p>
+        
+<h2 id="available-sdks">Available SDKs</h2>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Language</th><th>Repository</th><th>Install</th></tr></thead>
+<tbody>
+<tr><td>Go</td><td><a href="https://github.com/rivergate-dev/rivergate-sdk-go">rivergate-sdk-go</a></td><td><code>go get github.com/rivergate-dev/rivergate-sdk-go</code></td></tr>
+<tr><td>Java</td><td><a href="https://github.com/rivergate-dev/rivergate-sdk-java">rivergate-sdk-java</a></td><td>Clone the repository and run <code>mvn install</code> (Java 17+).</td></tr>
+<tr><td>Python</td><td><a href="https://github.com/rivergate-dev/rivergate-sdk-python">rivergate-sdk-python</a></td><td><code>python -m pip install .</code> from the cloned repository</td></tr>
+<tr><td>Rust</td><td><a href="https://github.com/rivergate-dev/rivergate-sdk-rust">rivergate-sdk-rust</a></td><td>Add the cloned crate with a local path dependency</td></tr>
+<tr><td>TypeScript</td><td><a href="https://github.com/rivergate-dev/rivergate-sdk-typescript">rivergate-sdk-typescript</a></td><td><code>npm install /path/to/rivergate-sdk-typescript</code></td></tr>
+</tbody></table></div>
+<p>All clients are generated or checked against the versioned <a href="https://github.com/rivergate-dev/rivergate-api-spec">OpenAPI contract</a>. Java, Python, Rust and TypeScript packages are currently consumed from their cloned repositories; use the README in each SDK repo for build and package steps.</p>
+
+<h2 id="install">Install the Go SDK</h2>
+<pre data-lang="sh"><code>go get github.com/rivergate-dev/rivergate-sdk-go</code></pre>
+<p>The package is imported as <code>rivergate</code> and requires Go 1.27 or newer.</p>
+
+<h2 id="create-a-client">Go SDK: create a client</h2>
+<pre data-lang="go"><code>import (
+	"context"
+
+	rivergate "github.com/rivergate-dev/rivergate-sdk-go"
+)
+
+func run(ctx context.Context, token string) error {
+	client, err := rivergate.NewClient("https://rivergate.example.com", token)
+	if err != nil {
+		return err
+	}
+
+	organizations, err := client.ListOrganizations(ctx)
+	if err != nil {
+		return err
+	}
+	_ = organizations
+	return nil
+}</code></pre>
+<ul>
+<li>The client holds the bearer token <strong>in memory only</strong>. Where you keep it is up to you.</li>
+<li>Plain HTTP is accepted only for loopback addresses. Use HTTPS everywhere else.</li>
+<li>The default HTTP client has a 30-second timeout. The SDK does not persist tokens or secret values.</li>
+<li>Supply your own transport with <code>rivergate.WithHTTPClient</code>.</li>
+</ul>
+
+<h2 id="reading-a-secret-value">Reading a secret value</h2>
+<pre data-lang="go"><code>value, err := client.GetSecretValue(ctx, orgID, projectID, environmentID, secretID, 0)
+if err != nil {
+	return err
+}
+_ = value // Do not log or persist this.</code></pre>
+<p>Pass <code>0</code> as the version for the current value, or a version number for a specific one. The call is authorized and audited server-side.</p>
+<div class="doc-callout warning"><strong>Plaintext in process memory</strong><p>Go strings cannot be reliably erased. Do not log or persist the value, and clear any byte slices you derive from it when practical.</p></div>
+
+<h2 id="typed-operations">Typed operations</h2>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Method</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>ListOrganizations</code></td><td>Organizations you belong to.</td></tr>
+<tr><td><code>ListProjects</code>, <code>ListEnvironments</code></td><td>Scoped listings.</td></tr>
+<tr><td><code>ListSecrets</code></td><td>Cursor-paginated secret metadata.</td></tr>
+<tr><td><code>GetSecret</code></td><td>One secret’s metadata.</td></tr>
+<tr><td><code>CreateSecret</code>, <code>UpdateSecret</code></td><td>Create a secret, or append a new version.</td></tr>
+<tr><td><code>ListSecretVersions</code></td><td>Version history with <code>before</code> and <code>limit</code>.</td></tr>
+<tr><td><code>RollbackSecret</code></td><td>Make a historical version current as a new version.</td></tr>
+<tr><td><code>GetSecretValue</code></td><td>Explicit value read, current or by version.</td></tr>
+<tr><td><code>ListKMSKeys</code>, <code>CreateKMSKey</code>, <code>RotateKMSKey</code>, <code>SetKMSKeyStatus</code></td><td>Customer-managed project KMS key lifecycle.</td></tr>
+<tr><td><code>RequestKMSKeyDestruction</code>, <code>ConfirmKMSKeyDestruction</code></td><td>Delayed key destruction request and two-person confirmation.</td></tr>
+<tr><td><code>EncryptKMS</code>, <code>DecryptKMS</code>, <code>GenerateKMSDataKey</code>, <code>DecryptKMSDataKey</code></td><td>Project KMS encryption and data-key operations.</td></tr>
+<tr><td><code>Do</code>, <code>DoWithIdempotencyKey</code></td><td>Generic JSON calls, including routes that require retry-safe idempotency keys.</td></tr>
+</tbody></table></div>
+
+<p>The SDK also provides typed HORUS authority creation and lifecycle, offline-root signing, EST enrollment, certificate bulk issue/renew/revoke, ACME account and key rollover, four DNS-01 providers, HTTP-01/TLS-ALPN-01 issuance, and certificate discovery. See the <a href="horus.html">HORUS guide</a>. Platform recovery controls use an administrator browser session and CSRF protection; the SDK does not expose those system-admin operations.</p>
+
+<p>Typed KMS methods support the delayed two-person destruction process with <code>RequestKMSKeyDestruction</code> and <code>ConfirmKMSKeyDestruction</code>. Decryption methods return plaintext bytes, and <code>GenerateKMSDataKey</code> returns both plaintext and encrypted key bytes. Treat those results as sensitive, clear plaintext buffers when practical, and never log key material. <code>DestroyKMSKey</code> remains a compatibility alias for the request step.</p>
+<p>Provider registration, project DEK re-encryption and secret-retention policy are available through <code>Client.Do</code>. Use <code>Client.DoWithIdempotencyKey</code> for lease issue, renewal and revocation; those operations require an idempotency key. These workflows do not yet have dedicated SDK types or convenience methods.</p>
+
+<h2 id="calling-any-route">Calling any route</h2>
+<pre data-lang="go"><code>var out map[string]any
+err := client.Do(ctx, "GET",
+	"/api/v1/organizations/ORG_ID/members", nil, &amp;out)</code></pre>
+
+<h2 id="handling-errors">Handling errors</h2>
+<p>API failures are returned as <code>*rivergate.APIError</code>, which exposes the HTTP status (<code>StatusCode</code>), a stable error code, a safe message, the request ID and any <code>RetryAfter</code> the server sent. Use the request ID to find the matching server log.</p>
+<pre data-lang="go"><code>var apiErr *rivergate.APIError
+if errors.As(err, &amp;apiErr) {
+	log.Printf("rivergate error: status=%d code=%s request_id=%s",
+		apiErr.StatusCode, apiErr.Code, apiErr.RequestID)
+}</code></pre>
+<p>When the server sends <code>Retry-After</code>, it is parsed into <code>APIError.RetryAfter</code> so your retry logic can respect it.</p>
+
+<h2 id="workload-token-exchange">Workload token exchange</h2>
+<p><code>ExchangeWorkloadToken</code> exchanges a projected Kubernetes ServiceAccount JWT. <code>ExchangeOIDCWorkloadToken</code> exchanges a caller-acquired cloud or generic OIDC JWT whose exact subject is mapped in Rivergate. Both return an opaque token valid for up to five minutes. Configure exact issuer, HTTPS JWKS and audience trust, then map the workload subject to a machine principal and grant scoped Rivergate policies. The helper does not retrieve cloud tokens. Native AWS EC2/ECS/EKS Pod Identity STS proof support is not implemented. The Operator uses the Kubernetes helper internally; see <a href="kubernetes.html#workload-identity">Kubernetes Operator</a>.</p>
+
+        <div class="doc-pagination"><a href="cli.html"><span>Previous</span><strong>← Command line</strong></a><a class="next" href="kubernetes.html"><span>Next</span><strong>Kubernetes Operator →</strong></a></div>
+      </main>
+    </div>
+    <footer class="rg-footer">
+  <div class="rg-footer-inner">
+    <div class="rg-foot-brand">
+      <a class="brand" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="112" height="47" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="112" height="47" /></a>
+      <p>ANUBIS Secrets Management &amp; KMS, HORUS PKI &amp; Certificate Management, and OSIRIS Observability.</p>
+      <a class="rg-foot-cta" href="quickstart.html">Run it locally <span aria-hidden="true">→</span></a>
+    </div>
+    <nav class="rg-foot-cols" aria-label="Footer">
+      <div><h4>Product</h4><a href="https://rivergate.dev/#anubis">ANUBIS</a><a href="https://rivergate.dev/#horus">HORUS</a><a href="https://rivergate.dev/#osiris">OSIRIS</a><a href="https://rivergate.dev/#deliver">Integrations</a></div>
+      <div><h4>Documentation</h4><a href="quickstart.html">Quickstart</a><a href="concepts.html">Core concepts</a><a href="api.html">REST API</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="deployment.html">Deployment</a><a href="security.html">Security model</a></div>
+      <div><h4>Repositories</h4><a href="https://github.com/rivergate-dev/rivergate">Core platform ↗</a><a href="https://github.com/rivergate-dev/rivergate-cli">CLI ↗</a><a href="https://github.com/rivergate-dev/rivergate-sdk-go">SDKs ↗</a><a href="https://github.com/rivergate-dev/rivergate-api-spec">API Specification ↗</a><a href="https://github.com/rivergate-dev/rivergate-terraform-provider">Terraform Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-pulumi-provider">Pulumi Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-anubis-operator">ANUBIS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-horus-operator">HORUS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-helm">Helm charts ↗</a><a href="https://github.com/rivergate-dev/rivergate-deployment">Deployment ↗</a></div>
+    </nav>
+  </div>
+  <div class="rg-footer-bar"><span>© 2026 Rivergate</span><span>Released under the Apache-2.0 license</span><a href="#top" class="rg-top">Back to top ↑</a></div>
+</footer>
+    <script src="docs.js" defer></script>
+  </body>
+</html>

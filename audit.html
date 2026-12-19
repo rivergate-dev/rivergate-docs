@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F5F7EF" />
+    <meta name="description" content="The tamper-evident audit log: what is recorded, fail-closed secret reads, hash chains, signed checkpoints and how to operate it." />
+    <link rel="canonical" href="https://docs.rivergate.dev/audit.html" />
+    <link rel="icon" type="image/svg+xml" href="rivergate-icon.svg" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <title>Audit log — Rivergate docs</title>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="docs-site-header">
+      <a class="docs-lockup" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="142" height="60" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="142" height="60" /></a>
+      <nav class="docs-header-nav" aria-label="Main navigation"><a href="https://rivergate.dev/">Home</a><a href="index.html" aria-current="page">Docs</a><a href="https://github.com/rivergate-dev/rivergate" class="docs-github">GitHub <span aria-hidden="true">↗</span></a><button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+    </header>
+    <div class="docs-layout">
+      <nav class="docs-sidebar" aria-label="Documentation navigation"><p class="sidebar-label">Get started</p><a href="index.html">Overview</a><a href="quickstart.html">Quickstart</a><p class="sidebar-label">Concepts</p><a href="concepts.html">Core concepts</a><a href="authentication.html">Authentication</a><a href="secrets.html">Secrets and access</a><a href="keys.html">Keys and encryption</a><a href="rotation.html">Rotation and credentials</a><a href="audit.html" aria-current="page">Audit log</a><p class="sidebar-label">Build</p><a href="api.html">REST API</a><a href="cli.html">Command line</a><a href="sdk.html">SDKs</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="iac.html">Infrastructure as code</a><p class="sidebar-label">Operate</p><a href="deployment.html">Deployment</a><a href="observability.html">Observability</a><a href="recovery.html">Backup and recovery</a><p class="sidebar-label">Security</p><a href="security.html">Security model</a></nav>
+      <main class="docs-main" id="main">
+        <p class="breadcrumbs"><a href="https://rivergate.dev/">Rivergate</a> / <a href="index.html">Docs</a> / Concepts / Audit log</p>
+        <h1>Audit log</h1>
+        <p class="lead">A durable, tamper-evident record of every security-relevant action — kept separate from operational telemetry, and in the path of every secret read.</p>
+        
+<h2 id="what-is-recorded">What is recorded</h2>
+<ul>
+<li>Authentication success and failure, sessions, bootstrap and recovery activation, use and deactivation.</li>
+<li>Secret creation, metadata changes, value reads, version creation, rollback and deletion.</li>
+<li>Organization, membership, policy, identity and API token changes.</li>
+<li>Key creation, rotation and rewrapping, and dynamic credential issue, renewal and revocation.</li>
+<li>Workload token exchanges and other administrative actions.</li>
+<li>Authorization denials, with safe reason codes.</li>
+</ul>
+<p>Each event carries a schema version, event ID, organization, actor and actor type, action, stable resource identifier, outcome, UTC timestamp, request or correlation ID and a small allowlist of source fields. <strong>Never</strong> secret values, passwords, private keys, raw tokens or request and response bodies.</p>
+
+<h2 id="fail-closed-reads">Fail-closed reads</h2>
+<p>Rivergate does not return a secret value until the matching success event is durably committed in PostgreSQL.</p>
+<ol>
+<li>The caller is authorized and the value is decrypted into memory.</li>
+<li>The audit gate appends the read event and commits it.</li>
+<li>Only then is the value released to the response.</li>
+</ol>
+<p>If the commit fails, the value is cleared on a best-effort basis and the request fails with <code>503 service_unavailable</code>. There is no degraded mode, bypass flag, environment override or administrator exception. A database outage therefore makes secret reads unavailable rather than unaudited.</p>
+<p>Business mutations and their audit event are committed in the <em>same</em> PostgreSQL transaction, so a change cannot exist without its record.</p>
+
+<h2 id="hash-chain">Hash chain</h2>
+<p>Each organization has one ordered chain.</p>
+<ul>
+<li>The append transaction locks the organization’s chain head, assigns the next sequence number, and computes <code>SHA-256(previous_hash || canonical_event)</code>. The first previous hash is 32 zero bytes.</li>
+<li>The canonical encoding is versioned and independent of JSON serialization: strings are length-prefixed and integers and timestamps use fixed-width network byte order.</li>
+<li>The event, the new head and the commit are one atomic step. A failed insert rolls the whole append back.</li>
+<li>Mutation-rejecting triggers guard event and checkpoint rows against routine mistakes.</li>
+</ul>
+<p>Verification checks contiguous sequence numbers, hash links, canonical fields, event hashes and the stored head in one repeatable-read snapshot.</p>
+
+<h2 id="signed-checkpoints">Signed checkpoints</h2>
+<p>A hash chain alone is not immutability: a privileged database owner could rewrite it consistently. Checkpoints add independent evidence.</p>
+<ul>
+<li>At a configurable interval (<code>AUDIT_CHECKPOINT_INTERVAL</code>, default <code>5m</code>) the worker signs each organization’s chain head with an <strong>Ed25519</strong> key: format version, organization, covered sequence, head hash, time, hash algorithm and signer key ID.</li>
+<li>The signing key is loaded from <code>AUDIT_SIGNING_KEY_FILE</code>, is distinct from every data-encryption key, and is mounted only into the worker.</li>
+<li>Rotating the signer retains old public keys, and each checkpoint records its signer key ID.</li>
+</ul>
+<div class="doc-callout warning"><strong>Keep checkpoints outside the database</strong><p>To detect rewriting or truncation of history, retain the signer’s public keys and copies of signed checkpoints somewhere independent of Rivergate’s PostgreSQL. Rivergate does not export checkpoints or provide WORM retention itself; use your own immutable storage.</p></div>
+
+<h2 id="reading-the-audit-log">Reading the audit log</h2>
+<ul>
+<li>Open <strong>Audit</strong> in the dashboard, or call <code>GET /api/v1/organizations/{organization}/audit</code>.</li>
+<li>Reading audit events requires the <code>audit.read</code> action: organization <code>owner</code>, <code>admin</code> or <code>auditor</code>.</li>
+<li>Metadata reads and denied decisions are recorded too, not only successes.</li>
+</ul>
+
+<h2 id="operating-the-audit-log">Operating the audit log</h2>
+<ul>
+<li>Appends set <code>synchronous_commit=on</code> and fail closed if PostgreSQL reports <code>fsync=off</code>. Durability across failover still depends on your replication policy.</li>
+<li>Alert on append failures, checkpoint worker health, and the age of the oldest un-checkpointed chain head.</li>
+<li>Use separate database roles for migrations and runtime, and restrict who can alter audit tables. The bundled Compose stack uses a single database identity and does not demonstrate this separation.</li>
+<li>Preserve signer public keys for the life of the checkpoints they verify.</li>
+</ul>
+
+<h2 id="audit-versus-telemetry">Audit versus telemetry</h2>
+<p>The audit log and <a href="observability.html">observability</a> are separate data paths. Telemetry exporters never carry audit data and cannot influence audit durability. A telemetry outage never blocks a read; an audit outage always does.</p>
+
+        <div class="doc-pagination"><a href="rotation.html"><span>Previous</span><strong>← Rotation and credentials</strong></a><a class="next" href="api.html"><span>Next</span><strong>REST API →</strong></a></div>
+      </main>
+    </div>
+    <footer class="rg-footer">
+  <div class="rg-footer-inner">
+    <div class="rg-foot-brand">
+      <a class="brand" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="112" height="47" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="112" height="47" /></a>
+      <p>ANUBIS Secrets Management &amp; KMS, HORUS PKI &amp; Certificate Management, and OSIRIS Observability.</p>
+      <a class="rg-foot-cta" href="quickstart.html">Run it locally <span aria-hidden="true">→</span></a>
+    </div>
+    <nav class="rg-foot-cols" aria-label="Footer">
+      <div><h4>Product</h4><a href="https://rivergate.dev/#anubis">ANUBIS</a><a href="https://rivergate.dev/#horus">HORUS</a><a href="https://rivergate.dev/#osiris">OSIRIS</a><a href="https://rivergate.dev/#deliver">Integrations</a></div>
+      <div><h4>Documentation</h4><a href="quickstart.html">Quickstart</a><a href="concepts.html">Core concepts</a><a href="api.html">REST API</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="deployment.html">Deployment</a><a href="security.html">Security model</a></div>
+      <div><h4>Repositories</h4><a href="https://github.com/rivergate-dev/rivergate">Core platform ↗</a><a href="https://github.com/rivergate-dev/rivergate-cli">CLI ↗</a><a href="https://github.com/rivergate-dev/rivergate-sdk-go">SDKs ↗</a><a href="https://github.com/rivergate-dev/rivergate-api-spec">API Specification ↗</a><a href="https://github.com/rivergate-dev/rivergate-terraform-provider">Terraform Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-pulumi-provider">Pulumi Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-anubis-operator">ANUBIS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-horus-operator">HORUS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-helm">Helm charts ↗</a><a href="https://github.com/rivergate-dev/rivergate-deployment">Deployment ↗</a></div>
+    </nav>
+  </div>
+  <div class="rg-footer-bar"><span>© 2026 Rivergate</span><span>Released under the Apache-2.0 license</span><a href="#top" class="rg-top">Back to top ↑</a></div>
+</footer>
+    <script src="docs.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F5F7EF" />
+    <meta name="description" content="What to back up, how to restore PostgreSQL together with root and signing keys, what happens on key loss, and how to contain key compromise." />
+    <link rel="canonical" href="https://docs.rivergate.dev/recovery.html" />
+    <link rel="icon" type="image/svg+xml" href="rivergate-icon.svg" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <title>Platform Backup and Disaster Recovery — Rivergate docs</title>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="docs-site-header">
+      <a class="docs-lockup" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="142" height="60" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="142" height="60" /></a>
+      <nav class="docs-header-nav" aria-label="Main navigation"><a href="https://rivergate.dev/">Home</a><a href="index.html" aria-current="page">Docs</a><a href="https://github.com/rivergate-dev/rivergate" class="docs-github">GitHub <span aria-hidden="true">↗</span></a><button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+    </header>
+    <div class="docs-layout">
+      <nav class="docs-sidebar" aria-label="Documentation navigation"><p class="sidebar-label">Get started</p><a href="index.html">Overview</a><a href="quickstart.html">Quickstart</a><p class="sidebar-label">Concepts</p><a href="concepts.html">Core concepts</a><a href="authentication.html">Authentication</a><a href="secrets.html">Secrets and access</a><a href="keys.html">Keys and encryption</a><a href="rotation.html">Rotation and credentials</a><a href="audit.html">Audit log</a><p class="sidebar-label">Build</p><a href="api.html">REST API</a><a href="cli.html">Command line</a><a href="sdk.html">SDKs</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="iac.html">Infrastructure as code</a><p class="sidebar-label">Operate</p><a href="deployment.html">Deployment</a><a href="observability.html">Observability</a><a href="recovery.html" aria-current="page">Backup and recovery</a><p class="sidebar-label">Security</p><a href="security.html">Security model</a></nav>
+      <main class="docs-main" id="main">
+        <p class="breadcrumbs"><a href="https://rivergate.dev/">Rivergate</a> / <a href="index.html">Docs</a> / Operate / Backup and recovery</p>
+        <h1>Platform backup and disaster recovery</h1>
+        <p class="lead">Rivergate system administrators manage encrypted PostgreSQL recovery points, authenticated backup manifests, required key references and isolated restore checks. This is a platform operations capability separate from OSIRIS organization observability.</p>
+        
+<div class="doc-callout warning"><strong>Local recovery storage needs a separate failure domain</strong><p>Encrypted backup files are written to a private local or mounted filesystem. Replicate those files and their manifests, and preserve their encryption key plus Rivergate root-key recovery material separately. Rivergate reports stale backups and failed jobs in the platform workspace; configure Prometheus and Alertmanager separately if you need external backup notifications.</p></div>
+
+<h2 id="configure-platform-recovery">Configure platform recovery</h2>
+<p>Set <code>PLATFORM_BACKUP_DIR</code> and <code>PLATFORM_BACKUP_KEY_FILE</code> on both API and worker. The directory must be an absolute persistent path owned by the service user with mode <code>0700</code>. The key file must contain exactly 32 random bytes, be owned by the service user and use mode <code>0600</code>. Configure <code>PLATFORM_BACKUP_INTERVAL</code> (default <code>24h</code>) and <code>PLATFORM_BACKUP_RETENTION</code> (default <code>14</code>). Apply all current database migrations with the deployment bootstrap job before starting the API or worker.</p>
+<p>The worker schedules backups and runs admin-requested verification and restore exercises. System administrators use the <strong>Platform health and recovery</strong> workspace to inspect freshness, job results, required root-key IDs and versions, and restore checks. Backup files contain an encrypted PostgreSQL archive and an encrypted sanitized configuration snapshot; database password contents, Redis state, root-key bytes, audit signing private keys and Kubernetes target Secrets are not included.</p>
+<p>For a restore exercise, configure <code>PLATFORM_RESTORE_DATABASE</code> as a separate empty <code>rivergate_restore_*</code> database created from <code>template0</code>. HORUS's public CA/certificate inventory and ANUBIS's encrypted key/secret records are in the PostgreSQL dump.</p>
+
+<h2 id="offline-restore">Restore without the source catalog</h2>
+<p>If the source database is unavailable, prepare a fresh empty target database from <code>template0</code>, mount the backup directory and key, load the deployment configuration and credential files, then run:</p>
+<pre data-lang="sh"><code>rivergate-platform-restore 32_CHARACTER_BACKUP_ID</code></pre>
+<p>The command verifies the authenticated manifest, key fingerprint, encrypted file digests and authentication, then restores without clean or drop options. Set <code>DATABASE_NAME</code> to the restored database and unset <code>PLATFORM_RESTORE_DATABASE</code> before starting Rivergate on that database. Confirm the root-key versions and audit signing trust material are available before serving traffic. After an interrupted restore, recreate the isolated target as an empty database before retrying.</p>
+
+<h2 id="what-needs-backing-up">What needs backing up</h2>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>State</th><th>Where it lives</th><th>How to protect it</th></tr></thead>
+<tbody>
+<tr><td><strong>Database</strong></td><td>PostgreSQL: tenants, encrypted secret versions, wrapped keys, policies, identities, HORUS public CA/certificate state, platform recovery catalog, audit records and checkpoints.</td><td>Platform recovery writes encrypted custom-format database archives. It does not provide WAL/PITR; configure PostgreSQL-native point-in-time recovery separately if required.</td></tr>
+<tr><td><strong>Root-key custody</strong></td><td>Versioned local key files or references to an external KMS/Key Vault.</td><td>Keep required key versions available with recovery credentials and permissions. Preserve key material or provider recovery procedures separately from PostgreSQL.</td></tr>
+<tr><td><strong>Audit signing keys</strong></td><td>Worker key file.</td><td>Back up independently of the root keys. Keep public keys and exported signed checkpoints outside Rivergate’s database.</td></tr>
+<tr><td><strong>Configuration</strong></td><td>Deployment and config versions.</td><td>Version non-secret configuration; keep credentials in your secret system.</td></tr>
+<tr><td><strong>Kubernetes</strong></td><td>CRDs and delivered Secrets.</td><td>Back up CRDs and deployment config. Backups of delivered Secrets contain plaintext: encrypt them, restrict access and bound retention.</td></tr>
+<tr><td><strong>Redis</strong></td><td>Short-lived sign-in state.</td><td>Not a backup source. Users simply restart sign-in.</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>A database backup without the matching root keys is incomplete.</strong> Never store keys in the same archive as the database, or in the same unprotected boundary.</li>
+<li>Keep every root-key version any restorable backup might need. Do not remove a key version or provider reference while stored data or retained backups still depend on it.</li>
+<li>Give backups and key copies separate access controls, integrity checks, retention and restore procedures.</li>
+</ul>
+
+<h2 id="restore-sequence">Restore sequence</h2>
+<ol>
+<li><strong>Declare the incident.</strong> Suspend key destruction, retention purges and rotation jobs that could complicate recovery. Preserve evidence and use a trusted recovery environment.</li>
+<li><strong>Restore key access.</strong> Bring back the exact local root-key versions or restore access to each external KMS key version, and confirm signing and public verification keys are available. Never place keys in images or logs.</li>
+<li><strong>Restore PostgreSQL</strong> into an isolated environment. Verify integrity, schema and migration level, the backup manifest, and organization and project key record counts.</li>
+<li><strong>Verify the key hierarchy</strong> on a sample across organizations and projects: the root unwraps organization keys, organization keys unwrap project keys, project keys unwrap data keys, and GCM tags and context validate. Do not expose traffic until this passes.</li>
+<li><strong>Verify the audit chains</strong> against the latest independently retained signed checkpoints. Report missing, altered or un-checkpointed ranges. Never silently reset or regenerate a chain.</li>
+<li><strong>Rotate credentials.</strong> Restore or rotate identity-provider and service credentials, and revoke any suspected compromised.</li>
+<li><strong>Reconnect Redis.</strong> In-flight sign-ins can simply be restarted.</li>
+<li><strong>Resume background processing.</strong> Start the worker after database, key access and audit validation. Check each durable job's status before assuming it can continue; checkpointed key and secret operations resume from stored progress, while external provider actions may need reconciliation.</li>
+<li><strong>Return to service</strong> only after authentication and secret access are validated in the isolated environment.</li>
+<li><strong>Record</strong> the actual recovery point and time, integrity results, key versions restored, any data gaps, and who was notified.</li>
+</ol>
+<p>A backup is not “recoverable” until the key hierarchy and representative secret versions decrypt in an isolated restore exercise. A successful backup job is not evidence.</p>
+
+<h2 id="key-loss">Key loss</h2>
+<ul>
+<li>If a required <strong>root-key version</strong> is permanently lost and no recovery copy exists, the organization and project keys beneath it, and their ciphertext, may be unrecoverable.</li>
+<li>If an <strong>organization key</strong> is lost, that organization’s projects may be unrecoverable. If a <strong>project key</strong> is lost, that project’s wrapped data keys may be unrecoverable.</li>
+<li>Restoring PostgreSQL does not solve any of these.</li>
+</ul>
+
+<h2 id="key-compromise">Key compromise</h2>
+<ol>
+<li><strong>Scope it.</strong> Identify the compromised key and version, and whether the attacker could also reach application memory, key files, provider credentials, database backups or signing keys.</li>
+<li><strong>Contain.</strong> Restrict use of the affected key while preserving evidence. Don’t delete old versions until recovery and rewrap scope are understood.</li>
+<li><strong>Create a new key version</strong> through a controlled ceremony. A compromised root means every key beneath it may be exposed; an organization or project key narrows the scope accordingly.</li>
+<li><strong>Rewrap</strong> affected child keys under the new parent (see <a href="rotation.html#key-rotation">Rotation</a>). This protects the stored representation going forward. It does not revoke copies or undo disclosure that already occurred.</li>
+<li><strong>Re-encrypt if data keys or plaintext may be exposed.</strong> Affected values need fresh data keys; this goes beyond rewrapping.</li>
+<li><strong>Rotate the actual credentials</strong> — passwords, API tokens, certificates, leased credentials — whose values may have been exposed. Key rotation alone does not change what the secrets contain.</li>
+<li><strong>Replace the audit signing key</strong> separately if it was affected, verify checkpoints with unaffected public keys, and export fresh checkpoints to an independent location.</li>
+<li><strong>Validate</strong> rewrap counts, samples, permissions, audit evidence and restore points before declaring containment complete.</li>
+</ol>
+
+<h2 id="before-you-go-live">Before you go live</h2>
+<p>Decide and write down, for your deployment: recovery point and time objectives, backup retention, geographic scope, who owns failover, who holds key recovery copies, checkpoint cadence and destination, and what you and your users are responsible for. Then run an isolated restore exercise covering the database, the keys and audit verification together, and repeat it on a schedule.</p>
+
+        <div class="doc-pagination"><a href="observability.html"><span>Previous</span><strong>← Observability</strong></a><a class="next" href="security.html"><span>Next</span><strong>Security model →</strong></a></div>
+      </main>
+    </div>
+    <footer class="rg-footer">
+  <div class="rg-footer-inner">
+    <div class="rg-foot-brand">
+      <a class="brand" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="112" height="47" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="112" height="47" /></a>
+      <p>ANUBIS Secrets Management &amp; KMS, HORUS PKI &amp; Certificate Management, and OSIRIS Observability.</p>
+      <a class="rg-foot-cta" href="quickstart.html">Run it locally <span aria-hidden="true">→</span></a>
+    </div>
+    <nav class="rg-foot-cols" aria-label="Footer">
+      <div><h4>Product</h4><a href="https://rivergate.dev/#anubis">ANUBIS</a><a href="https://rivergate.dev/#horus">HORUS</a><a href="https://rivergate.dev/#osiris">OSIRIS</a><a href="https://rivergate.dev/#deliver">Integrations</a></div>
+      <div><h4>Documentation</h4><a href="quickstart.html">Quickstart</a><a href="concepts.html">Core concepts</a><a href="api.html">REST API</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="deployment.html">Deployment</a><a href="security.html">Security model</a></div>
+      <div><h4>Repositories</h4><a href="https://github.com/rivergate-dev/rivergate">Core platform ↗</a><a href="https://github.com/rivergate-dev/rivergate-cli">CLI ↗</a><a href="https://github.com/rivergate-dev/rivergate-sdk-go">SDKs ↗</a><a href="https://github.com/rivergate-dev/rivergate-api-spec">API Specification ↗</a><a href="https://github.com/rivergate-dev/rivergate-terraform-provider">Terraform Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-pulumi-provider">Pulumi Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-anubis-operator">ANUBIS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-horus-operator">HORUS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-helm">Helm charts ↗</a><a href="https://github.com/rivergate-dev/rivergate-deployment">Deployment ↗</a></div>
+    </nav>
+  </div>
+  <div class="rg-footer-bar"><span>© 2026 Rivergate</span><span>Released under the Apache-2.0 license</span><a href="#top" class="rg-top">Back to top ↑</a></div>
+</footer>
+    <script src="docs.js" defer></script>
+  </body>
+</html>

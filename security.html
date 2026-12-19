@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F5F7EF" />
+    <meta name="description" content="Rivergate security objectives, threats and controls, secure handling rules, incident response and what you are responsible for as the operator." />
+    <link rel="canonical" href="https://docs.rivergate.dev/security.html" />
+    <link rel="icon" type="image/svg+xml" href="rivergate-icon.svg" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <title>Security model — Rivergate docs</title>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="docs-site-header">
+      <a class="docs-lockup" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="142" height="60" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="142" height="60" /></a>
+      <nav class="docs-header-nav" aria-label="Main navigation"><a href="https://rivergate.dev/">Home</a><a href="index.html" aria-current="page">Docs</a><a href="https://github.com/rivergate-dev/rivergate" class="docs-github">GitHub <span aria-hidden="true">↗</span></a><button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+    </header>
+    <div class="docs-layout">
+      <nav class="docs-sidebar" aria-label="Documentation navigation"><p class="sidebar-label">Get started</p><a href="index.html">Overview</a><a href="quickstart.html">Quickstart</a><p class="sidebar-label">Concepts</p><a href="concepts.html">Core concepts</a><a href="authentication.html">Authentication</a><a href="secrets.html">Secrets and access</a><a href="keys.html">Keys and encryption</a><a href="rotation.html">Rotation and credentials</a><a href="audit.html">Audit log</a><p class="sidebar-label">Build</p><a href="api.html">REST API</a><a href="cli.html">Command line</a><a href="sdk.html">SDKs</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="iac.html">Infrastructure as code</a><p class="sidebar-label">Operate</p><a href="deployment.html">Deployment</a><a href="observability.html">Observability</a><a href="recovery.html">Backup and recovery</a><p class="sidebar-label">Security</p><a href="security.html" aria-current="page">Security model</a></nav>
+      <main class="docs-main" id="main">
+        <p class="breadcrumbs"><a href="https://rivergate.dev/">Rivergate</a> / <a href="index.html">Docs</a> / Security / Security model</p>
+        <h1>Security model</h1>
+        <p class="lead">What Rivergate protects, how, and what remains your responsibility when you run it.</p>
+        
+<h2 id="objectives">Objectives</h2>
+<ol>
+<li>Prevent unauthorized secret disclosure and cross-tenant access.</li>
+<li>Protect the confidentiality and integrity of stored secret versions and wrapped keys.</li>
+<li>Make every secret access attributable, and make audit failure impossible to ignore.</li>
+<li>Limit the blast radius if the API, database, Redis, dashboard or a Kubernetes cluster is compromised.</li>
+<li>Support safe rotation, recovery, upgrades and incident response.</li>
+</ol>
+<p>Encryption at rest does not protect against a compromised authorized process that can itself decrypt values. Defence is layered for that reason.</p>
+
+<h2 id="threats-and-controls">Threats and controls</h2>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Threat</th><th>Controls</th></tr></thead>
+<tbody>
+<tr><td>Cross-tenant reads or writes</td><td>Policy checks, tenant-scoped SQL, composite foreign keys, non-enumerating errors, and ciphertext bound to its tenant and resource.</td></tr>
+<tr><td>Unauthorized secret read</td><td>A distinct read-value permission, exact resource authorization, short-lived credentials, and audit-before-disclosure.</td></tr>
+<tr><td>Stolen database snapshot</td><td>Per-version AES-256-GCM, layered key wrapping (root, organization, project, data key), and a root key held outside the database.</td></tr>
+<tr><td>Redis loss or compromise</td><td>Redis holds no secrets, keys or audit data; sign-in state is short-lived, single-use and encrypted.</td></tr>
+<tr><td>Token theft or replay</td><td>High-entropy, expiring, user-bound tokens stored only as hashes; immediate revocation; HttpOnly, SameSite cookies and CSRF checks.</td></tr>
+<tr><td>Telemetry or log leakage</td><td>Body redaction, allowlisted attributes, bounded labels and no secret capture in traces, metrics or logs.</td></tr>
+<tr><td>Key compromise</td><td>Scoped key hierarchy, versioned keys, rewrap jobs and a documented containment procedure.</td></tr>
+<tr><td>Audit history rewrite</td><td>Append-only triggers, canonical hash chains, separately held signing keys and signed checkpoints.</td></tr>
+<tr><td>Operator abuse</td><td>Audited first-run setup and identity handoff, time-limited out-of-band recovery, least privilege.</td></tr>
+<tr><td>Kubernetes exposure</td><td>Exact workload identity, namespaced RBAC, scoped policies, and a no-list, no-cross-namespace Operator.</td></tr>
+</tbody></table></div>
+
+<h2 id="authentication-and-authorization">Authentication and authorization</h2>
+<ul>
+<li>Authorization is enforced on the backend for every protected operation, including background jobs and the Operator. It is default-deny and scoped by organization, project, environment and secret.</li>
+<li>Metadata and value access are different actions. The system administrator role grants no secret access.</li>
+<li>OIDC identities are keyed on <code>(issuer, subject)</code>; the verified-email handoff is limited to initial setup. Email, groups and frontend claims do not otherwise grant access.</li>
+<li>Browser sessions use HttpOnly, <code>SameSite=Lax</code> cookies, <code>Secure</code> in production, and CSRF headers on mutations. Rivergate stores only verifiers of sessions, CSRF values, API tokens and workload tokens.</li>
+<li>Personal tokens expire within 90 days and inherit their owner’s live permissions. Workload tokens last five minutes and are issued only after their exchange is audited.</li>
+</ul>
+<p>See <a href="authentication.html">Authentication</a> and <a href="secrets.html">Secrets and access</a>.</p>
+
+<h2 id="encryption-and-keys">Encryption and keys</h2>
+<ul>
+<li>AES-256-GCM envelope encryption with a fresh data key per version and associated data binding each value to its organization, project, environment, secret and version. Versioned envelopes support classical, ML-KEM-768 post-quantum and hybrid wrapping modes; new writes default to hybrid.</li>
+<li>The root key lives outside PostgreSQL and Redis; only wrapped keys are stored.</li>
+<li>ML-KEM uses Go's standard-library implementation. The hybrid key combiner has not received independent cryptographic review. Rivergate makes no claim of FIPS validation or that the whole product is quantum safe.</li>
+</ul>
+<p>See <a href="keys.html">Keys and encryption</a>.</p>
+
+<h2 id="audit">Audit</h2>
+<ul>
+<li>Security events are recorded in a hash-chained, append-only log, with signed checkpoints.</li>
+<li>A secret value is never returned unless its read event is durably committed. There is no bypass.</li>
+<li>The audit log never contains values, credentials, private keys or raw tokens.</li>
+</ul>
+<p>See <a href="audit.html">Audit log</a>.</p>
+
+<h2 id="secure-handling-rules">Secure handling rules</h2>
+<ul>
+<li>Secret values appear only in request and response bodies of value endpoints — never in URLs, headers, logs, traces, metrics, audit records, Redis or error messages.</li>
+<li>Value responses disable caching. Encryption happens before persistence; decryption happens only after authorization.</li>
+<li>Request size, timeouts and page sizes are bounded. SQL is parameterized.</li>
+<li>Use TLS for clients, PostgreSQL, Redis and any key provider in production, with certificate validation.</li>
+<li>Use separate database credentials for migrations and for runtime. Rivergate does not create database grants for you.</li>
+<li>Do not expose debug, metrics or worker-health endpoints outside a private administrative network.</li>
+</ul>
+
+<h2 id="kubernetes-delivery">Kubernetes delivery</h2>
+<ul>
+<li>Rivergate validates projected workload JWTs against an explicitly configured issuer, JWKS and audience, mapped to an exact cluster, namespace, ServiceAccount name and UID.</li>
+<li>The Operator is namespaced, cannot list Secrets, and never stores source values in custom resources or status.</li>
+<li>A delivered value is plaintext inside Kubernetes. Enable etcd encryption at rest and restrict namespace and node access. Revoking Rivergate access stops future reads but does not erase delivered values.</li>
+</ul>
+<p>See <a href="horus.html">HORUS PKI</a> and the <a href="kubernetes.html">Kubernetes Operator</a>.</p>
+
+<h2 id="incident-response">Incident response</h2>
+<p>Prepare runbooks for: a leaked machine or personal token, suspected database exfiltration, root, organization or project key compromise, audit checkpoint failure, a malicious insider, a Redis outage, corrupted ciphertext, a failed key rotation and lost key material.</p>
+<ul>
+<li>Revoke sessions and tokens, and disable affected integrations and identities.</li>
+<li>Preserve forensic metadata without copying secret content into tickets.</li>
+<li>Rewrapping after containment protects future storage; it does not undo plaintext or keys already copied. Rotate affected real credentials too.</li>
+<li>Key loss can be unrecoverable. See <a href="recovery.html">Backup and recovery</a>.</li>
+</ul>
+
+<h2 id="your-responsibilities-as-the-operator">Your responsibilities as the operator</h2>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Area</th><th>You provide</th></tr></thead>
+<tbody>
+<tr><td>Keys</td><td>Protected, separately backed-up root-key and signing-key material; host access controls and disk encryption.</td></tr>
+<tr><td>Database</td><td>TLS, encrypted backups, restricted runtime role, failover and restore testing.</td></tr>
+<tr><td>Audit</td><td>An independent place for signed checkpoints and public keys, and monitoring of audit health.</td></tr>
+<tr><td>Network</td><td>TLS termination, private metrics, egress control and log redaction.</td></tr>
+<tr><td>Kubernetes</td><td>etcd encryption at rest, namespace RBAC, a cleanup procedure for revoked workloads.</td></tr>
+<tr><td>Identity</td><td>Your OIDC provider, its MFA and lifecycle policy, and prompt disabling of departed users in Rivergate.</td></tr>
+</tbody></table></div>
+
+        <div class="doc-pagination"><a href="recovery.html"><span>Previous</span><strong>← Backup and recovery</strong></a></div>
+      </main>
+    </div>
+    <footer class="rg-footer">
+  <div class="rg-footer-inner">
+    <div class="rg-foot-brand">
+      <a class="brand" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="112" height="47" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="112" height="47" /></a>
+      <p>ANUBIS Secrets Management &amp; KMS, HORUS PKI &amp; Certificate Management, and OSIRIS Observability.</p>
+      <a class="rg-foot-cta" href="quickstart.html">Run it locally <span aria-hidden="true">→</span></a>
+    </div>
+    <nav class="rg-foot-cols" aria-label="Footer">
+      <div><h4>Product</h4><a href="https://rivergate.dev/#anubis">ANUBIS</a><a href="https://rivergate.dev/#horus">HORUS</a><a href="https://rivergate.dev/#osiris">OSIRIS</a><a href="https://rivergate.dev/#deliver">Integrations</a></div>
+      <div><h4>Documentation</h4><a href="quickstart.html">Quickstart</a><a href="concepts.html">Core concepts</a><a href="api.html">REST API</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="deployment.html">Deployment</a><a href="security.html">Security model</a></div>
+      <div><h4>Repositories</h4><a href="https://github.com/rivergate-dev/rivergate">Core platform ↗</a><a href="https://github.com/rivergate-dev/rivergate-cli">CLI ↗</a><a href="https://github.com/rivergate-dev/rivergate-sdk-go">SDKs ↗</a><a href="https://github.com/rivergate-dev/rivergate-api-spec">API Specification ↗</a><a href="https://github.com/rivergate-dev/rivergate-terraform-provider">Terraform Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-pulumi-provider">Pulumi Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-anubis-operator">ANUBIS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-horus-operator">HORUS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-helm">Helm charts ↗</a><a href="https://github.com/rivergate-dev/rivergate-deployment">Deployment ↗</a></div>
+    </nav>
+  </div>
+  <div class="rg-footer-bar"><span>© 2026 Rivergate</span><span>Released under the Apache-2.0 license</span><a href="#top" class="rg-top">Back to top ↑</a></div>
+</footer>
+    <script src="docs.js" defer></script>
+  </body>
+</html>

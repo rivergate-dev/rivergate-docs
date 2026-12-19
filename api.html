@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F5F7EF" />
+    <meta name="description" content="The versioned Rivergate REST API: authentication, errors, pagination, personal tokens and every route group." />
+    <link rel="canonical" href="https://docs.rivergate.dev/api.html" />
+    <link rel="icon" type="image/svg+xml" href="rivergate-icon.svg" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <title>REST API — Rivergate docs</title>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="docs-site-header">
+      <a class="docs-lockup" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="142" height="60" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="142" height="60" /></a>
+      <nav class="docs-header-nav" aria-label="Main navigation"><a href="https://rivergate.dev/">Home</a><a href="index.html" aria-current="page">Docs</a><a href="https://github.com/rivergate-dev/rivergate" class="docs-github">GitHub <span aria-hidden="true">↗</span></a><button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+    </header>
+    <div class="docs-layout">
+      <nav class="docs-sidebar" aria-label="Documentation navigation"><p class="sidebar-label">Get started</p><a href="index.html">Overview</a><a href="quickstart.html">Quickstart</a><p class="sidebar-label">Concepts</p><a href="concepts.html">Core concepts</a><a href="authentication.html">Authentication</a><a href="secrets.html">Secrets and access</a><a href="keys.html">Keys and encryption</a><a href="rotation.html">Rotation and credentials</a><a href="audit.html">Audit log</a><p class="sidebar-label">Build</p><a href="api.html" aria-current="page">REST API</a><a href="cli.html">Command line</a><a href="sdk.html">SDKs</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="iac.html">Infrastructure as code</a><p class="sidebar-label">Operate</p><a href="deployment.html">Deployment</a><a href="observability.html">Observability</a><a href="recovery.html">Backup and recovery</a><p class="sidebar-label">Security</p><a href="security.html">Security model</a></nav>
+      <main class="docs-main" id="main">
+        <p class="breadcrumbs"><a href="https://rivergate.dev/">Rivergate</a> / <a href="index.html">Docs</a> / Build / REST API</p>
+        <h1>REST API</h1>
+        <p class="lead">A single versioned JSON API is the integration boundary for the dashboard, CLI, SDK and Operator. Nothing talks to the database directly.</p>
+        
+<h2 id="overview">Overview</h2>
+<ul>
+<li><strong>Base path.</strong> Resource routes live under <code>/api/v1</code>. Authentication routes live under <code>/auth</code>.</li>
+<li><strong>Contract.</strong> The canonical OpenAPI 3.1 document is <a href="https://github.com/rivergate-dev/rivergate-api-spec/blob/main/openapi.yaml">openapi.yaml</a> in the API specification repository. A running API serves it at <code>GET /openapi.yaml</code>.</li>
+<li><strong>Format.</strong> Requests and responses are JSON.</li>
+<li><strong>Transport.</strong> Use HTTPS for every deployed instance. Never put secret values in URLs, query strings, headers or logs.</li>
+<li><strong>Caching.</strong> Responses use <code>Cache-Control: no-store</code>.</li>
+</ul>
+
+<h2 id="authentication">Authentication</h2>
+<p>Three kinds of caller are accepted on <code>/api/v1</code>. All of them go through the same identity and authorization checks.</p>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Caller</th><th>How</th><th>CSRF</th></tr></thead>
+<tbody>
+<tr><td>Browser session</td><td>HttpOnly session cookie after OIDC sign-in or local Super Admin sign-in</td><td>Required on mutations: send the <code>rivergate_csrf</code> cookie value as <code>X-CSRF-Token</code></td></tr>
+<tr><td>Personal API token</td><td><code>Authorization: Bearer TOKEN</code></td><td>Not used</td></tr>
+<tr><td>Workload token</td><td><code>Authorization: Bearer TOKEN</code> from a token exchange</td><td>Not used</td></tr>
+</tbody></table></div>
+<p>Details are in <a href="authentication.html">Authentication</a>.</p>
+
+<h2 id="create-a-personal-token">Create a personal token</h2>
+<p>Tokens are issued only from a signed-in browser session, with CSRF validation. Sign in to the dashboard, then open <code>/health/live</code> on the <strong>API origin</strong> in a new tab and run this in the browser developer console. It copies the token to your clipboard without printing it.</p>
+<pre data-lang="js"><code>const csrfCookie = document.cookie.split("; ").find((p) =&gt; p.startsWith("rivergate_csrf="));
+if (!csrfCookie) throw new Error("Rivergate CSRF cookie is missing");
+const csrf = decodeURIComponent(csrfCookie.slice("rivergate_csrf=".length));
+const response = await fetch("/auth/tokens", {
+  method: "POST",
+  credentials: "same-origin",
+  headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+  body: JSON.stringify({ name: "rivergate-cli", expires_in_days: 30 }),
+});
+const result = await response.json();
+if (!response.ok) throw new Error(result.error?.code ?? "token creation failed");
+await navigator.clipboard.writeText(result.token);
+console.log(result.item);</code></pre>
+<p>Paste the token straight into <code>rivergate auth login</code> through standard input. To revoke it later, call <code>DELETE /auth/tokens/{id}</code> from the same signed-in context with the CSRF header, using the <code>item.id</code> printed above.</p>
+<pre data-lang="js"><code>await fetch(`/auth/tokens/${result.item.id}`, {
+  method: "DELETE",
+  credentials: "same-origin",
+  headers: { "X-CSRF-Token": csrf },
+});</code></pre>
+<ul>
+<li>Tokens expire within 90 days, are shown once, and inherit your current permissions.</li>
+<li><code>GET /auth/tokens</code> lists token metadata only.</li>
+<li>These are user tokens. Keep expiry short and grant the user only the access that client needs.</li>
+</ul>
+
+<h2 id="errors">Errors</h2>
+<p>Errors use one shape. Messages are safe to show to callers, and the request ID lets you correlate with server logs.</p>
+<pre data-lang="json"><code>{ "error": { "code": "forbidden", "message": "Operation not permitted", "request_id": "REQUEST_ID" } }</code></pre>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Status</th><th>Code</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>401</td><td><code>unauthenticated</code></td><td>The session or token is missing, expired, revoked or invalid.</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>Authenticated, but outside your effective policies.</td></tr>
+<tr><td>403</td><td><code>csrf_failed</code></td><td>A browser mutation lacked a valid CSRF header.</td></tr>
+<tr><td>404</td><td><code>not_found</code></td><td>The resource is missing, or not available to you.</td></tr>
+<tr><td>503</td><td><code>service_unavailable</code></td><td>A dependency or durable operation is unavailable. No secret value is returned if its read could not be audited.</td></tr>
+</tbody></table></div>
+
+<h2 id="pagination">Pagination</h2>
+<ul>
+<li>Lists return an <code>items</code> array.</li>
+<li><strong>Secrets</strong> use <code>cursor</code> (the last returned secret ID) and <code>limit</code> (maximum 100).</li>
+<li><strong>Version history</strong> uses <code>before</code> and <code>limit</code>.</li>
+<li>Metadata and version listings never include values or ciphertext.</li>
+</ul>
+
+<h2 id="reading-and-writing-a-secret">Reading and writing a secret</h2>
+<pre data-lang="sh"><code>BASE=/api/v1/organizations/ORG_ID/projects/PROJECT_ID/environments/ENVIRONMENT_ID
+
+# Create (returns metadata only)
+curl -sS -X POST "https://rivergate.example.com$BASE/secrets" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  --data @secret-request.json
+
+# Read the current value (explicit, audited)
+curl -sS "https://rivergate.example.com$BASE/secrets/SECRET_ID/value" \
+  -H "Authorization: Bearer $TOKEN"</code></pre>
+<p>Keep <code>secret-request.json</code> owner-only and delete it afterwards. Request bodies may be up to 6 MiB; secret values up to 1 MiB.</p>
+
+<h2 id="route-reference">Route reference</h2>
+<p>Paths below are relative to <code>/api/v1/organizations/{organization}</code> unless shown in full. See the OpenAPI contract for schemas.</p>
+
+<h3 id="organizations-and-access">Organizations and access</h3>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Method and path</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>GET /api/v1/organizations</code></td><td>List organizations you belong to.</td></tr>
+<tr><td><code>POST /api/v1/organizations</code></td><td>Create an organization (system identity administration). Makes the caller its initial owner and creates its key.</td></tr>
+<tr><td><code>GET</code> · <code>PUT /</code></td><td>Read or rename an organization. Slug and ID are immutable.</td></tr>
+<tr><td><code>GET</code> · <code>POST /members</code></td><td>List members; grant or change a member’s role.</td></tr>
+<tr><td><code>DELETE /members/{principal}</code></td><td>Suspend a member and revoke their bindings.</td></tr>
+<tr><td><code>GET</code> · <code>POST /policies</code></td><td>List or grant scoped policy bindings.</td></tr>
+<tr><td><code>DELETE /policies/{binding}</code></td><td>Revoke a binding.</td></tr>
+<tr><td><code>GET /keys</code></td><td>Key metadata for the organization.</td></tr>
+<tr><td><code>GET /audit</code></td><td>Audit events.</td></tr>
+</tbody></table></div>
+
+<h3 id="kms">ANUBIS KMS</h3>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Method and path</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>GET</code> · <code>POST …/projects/{project}/kms/keys</code></td><td>List metadata or create a project-scoped AES-256-GCM key.</td></tr>
+<tr><td><code>PUT …/kms/keys/{key}</code> · <code>DELETE …/kms/keys/{key}</code> · <code>POST …/kms/keys/{key}/destroy</code></td><td>Set key status, request delayed destruction, and confirm destruction as a different key manager after 24 hours.</td></tr>
+<tr><td><code>POST …/kms/keys/{key}/rotate</code></td><td>Create a new active key version while retaining older versions for decrypt.</td></tr>
+<tr><td><code>POST …/kms/keys/{key}/encrypt</code> · <code>/decrypt</code></td><td>Encrypt or decrypt caller-provided data with audited project authorization.</td></tr>
+<tr><td><code>POST …/kms/keys/{key}/data-keys</code> · <code>/data-keys/decrypt</code></td><td>Generate an envelope-encryption data key or unwrap its encrypted form.</td></tr>
+</tbody></table></div>
+
+<h3 id="projects-environments-and-secrets">Projects, environments and secrets</h3>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Method and path</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>GET</code> · <code>POST /projects</code></td><td>List or create projects.</td></tr>
+<tr><td><code>GET</code> · <code>PUT</code> · <code>DELETE /projects/{project}</code></td><td>Read, update or soft-delete a project.</td></tr>
+<tr><td><code>GET</code> · <code>POST …/environments</code></td><td>List or create environments.</td></tr>
+<tr><td><code>GET</code> · <code>PUT</code> · <code>DELETE …/environments/{environment}</code></td><td>Read, update or soft-delete an environment.</td></tr>
+<tr><td><code>GET</code> · <code>POST …/secrets</code></td><td>List secret metadata; create a secret.</td></tr>
+<tr><td><code>GET</code> · <code>PUT</code> · <code>DELETE …/secrets/{secret}</code></td><td>Read metadata, append a version, or soft-delete.</td></tr>
+<tr><td><code>GET …/secrets/{secret}/value</code></td><td>Current value (explicit, audited).</td></tr>
+<tr><td><code>GET …/secrets/{secret}/versions</code></td><td>Version history, no values.</td></tr>
+<tr><td><code>GET …/secrets/{secret}/versions/{version}</code></td><td>A specific historical value (explicit, audited).</td></tr>
+<tr><td><code>POST …/secrets/{secret}/rollback</code></td><td>Make a historical value the new current version.</td></tr>
+</tbody></table></div>
+
+<h3 id="rotation-and-dynamic-credentials">Rotation and dynamic credentials</h3>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Method and path</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>POST</code> · <code>GET /key-rotations</code></td><td>Start and inspect an organization key rotation.</td></tr>
+<tr><td><code>POST</code> · <code>GET /projects/{project}/key-rotations</code></td><td>Start and inspect a project key rotation.</td></tr>
+<tr><td><code>POST /projects/{project}/dek-reencryptions</code> · <code>GET /projects/{project}/dek-reencryptions/{job}</code> · <code>GET /projects/{project}/dek-reencryptions/{job}/items</code></td><td>Start targeted or project-wide DEK re-encryption and inspect job or version-level progress.</td></tr>
+<tr><td><code>GET</code> · <code>PUT /projects/{project}/secret-retention</code></td><td>Read or set the project purge delay for soft-deleted secrets (default 90 days; range 1–3650).</td></tr>
+<tr><td><code>GET</code> · <code>PUT</code> · <code>DELETE …/secrets/{secret}/rotation-policy</code></td><td>Manage a replacement schedule.</td></tr>
+<tr><td><code>GET …/secrets/{secret}/rotation-requests</code></td><td>List pending and completed replacement requests.</td></tr>
+<tr><td><code>GET</code> · <code>POST …/dynamic-credential-providers</code></td><td>List or register PostgreSQL, Redis, MongoDB and MySQL providers.</td></tr>
+<tr><td><code>POST …/dynamic-credential-providers/{provider}/leases</code></td><td>Issue a lease. Requires <code>Idempotency-Key</code>.</td></tr>
+<tr><td><code>GET</code> · <code>DELETE …/dynamic-credential-leases/{lease}</code></td><td>Inspect or revoke a lease. Revocation requires an <code>Idempotency-Key</code>; provider cleanup is retried by the worker after failure or restart.</td></tr>
+<tr><td><code>POST …/dynamic-credential-leases/{lease}/renew</code></td><td>Renew a lease. Requires <code>Idempotency-Key</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="horus-pki">HORUS · PKI &amp; Certificate Management</h3>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Method and path</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>GET</code> · <code>POST …/certificate-authorities</code></td><td>List and create root authorities; create intermediate authorities under a parent.</td></tr>
+<tr><td><code>POST …/certificate-authorities/external</code> · <code>PUT …/certificate-authorities/{ca}/est</code></td><td>Import an external CA public certificate and configure EST enrollment against an external issuer.</td></tr>
+<tr><td><code>PUT …/certificate-authorities/{ca}/status</code> · <code>POST …/{ca}/destroy</code></td><td>Disable or reactivate an authority; destroy its protected software key.</td></tr>
+<tr><td><code>POST …/certificate-authorities/{ca}/{rollover,rollover-root,compromise}</code></td><td>Replace an issuer or root, or run audited CA hierarchy compromise recovery.</td></tr>
+<tr><td><code>GET</code> · <code>POST …/certificates</code></td><td>List certificates; issue from a CSR under CA policy through ANUBIS signing.</td></tr>
+<tr><td><code>POST …/certificates/{certificate}/renew</code> · <code>/revoke</code></td><td>Renew or revoke a certificate; publish CRLs and OCSP status.</td></tr>
+<tr><td><code>GET</code> · <code>POST …/acme/accounts</code></td><td>Manage ACME accounts, roll over account keys, and issue or renew through the configured challenge method.</td></tr>
+<tr><td><code>GET …/dns-providers</code> · <code>POST …/dns-providers/{providerType}</code></td><td>Configure Cloudflare, Route 53, Google Cloud DNS or Azure DNS using an ANUBIS secret reference.</td></tr>
+<tr><td><code>POST …/certificate-discovery/targets</code> · <code>GET</code> · <code>DELETE</code></td><td>Register, inspect and remove certificate discovery targets.</td></tr>
+</tbody></table></div>
+<p>Public CA certificate, CRL and OCSP endpoints are available under <code>/api/v1/public/certificate-authorities/{ca}/…</code>. CA private keys are never returned; HORUS calls ANUBIS's protected signing operation.</p>
+
+<h3 id="authentication-and-platform">Authentication and platform</h3>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Method and path</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>GET /api/v1/setup/status</code> · <code>POST /api/v1/setup/{session,admin,organization,access-policy,complete}</code> · <code>GET /api/v1/setup/review</code></td><td>Fresh-install browser onboarding. Setup is closed after activation; see <a href="quickstart.html#3-complete-first-run-setup">Quickstart</a>.</td></tr>
+<tr><td><code>POST /auth/local/login</code> · <code>/auth/local/password</code></td><td>Initial local Super Admin and temporary recovery sign-in; password change.</td></tr>
+<tr><td><code>GET /auth/oidc/login</code> · <code>/auth/oidc/callback</code></td><td>OIDC sign-in.</td></tr>
+<tr><td><code>GET</code> · <code>PUT /auth/oidc/provider</code> · <code>GET /auth/oidc/status</code></td><td>Read and configure the provider.</td></tr>
+<tr><td><code>GET /auth/identities</code></td><td>List identities.</td></tr>
+<tr><td><code>POST /auth/identities/{principal}/system-admin</code></td><td>Grant system administration.</td></tr>
+<tr><td><code>PUT /auth/identities/{principal}/status</code></td><td>Disable or re-enable an identity.</td></tr>
+<tr><td><code>GET /auth/session</code> · <code>POST /auth/logout</code></td><td>Inspect or end a session.</td></tr>
+<tr><td><code>GET</code> · <code>POST /auth/tokens</code> · <code>DELETE /auth/tokens/{token}</code></td><td>Personal API tokens.</td></tr>
+<tr><td><code>/auth/workload/…</code></td><td>Kubernetes and exact-subject OIDC trust, mappings and short-lived token exchange. See <a href="authentication.html#workload-tokens">Authentication</a> and the <a href="kubernetes.html#workload-identity">Operator</a> guide.</td></tr>
+<tr><td><code>GET /api/v1/organizations/{organization}/osiris/{overview,operations,inventory,analytics}</code></td><td>Organization-scoped health, operation history, resource inventory and historical comparisons.</td></tr>
+<tr><td><code>/api/v1/organizations/{organization}/osiris/{alert-rules,alerts,incidents,notifications}</code></td><td>Manage alert rules, acknowledge/resolve alerts, maintain incident timelines and inspect notification delivery. Read requires <code>observability.read</code>; mutations require <code>observability.manage</code>.</td></tr>
+<tr><td><code>GET /api/v1/system/observability</code></td><td>Deployment-wide live health and process measurements (system administrators).</td></tr>
+<tr><td><code>/api/v1/system/osiris/{dependencies,rollups,alert-rules,alerts,incidents,notifications}</code></td><td>Platform dependency health, historical rollups, alerting and incident/notification history (system administrators).</td></tr>
+<tr><td><code>/api/v1/system/recovery/…</code></td><td>Platform recovery: system-admin-only backup status, queue, verification, isolated restore exercise and job history.</td></tr>
+<tr><td><code>GET /health/live</code> · <code>/health/ready</code> · <code>/openapi.yaml</code></td><td>Probes and the contract.</td></tr>
+</tbody></table></div>
+
+<h2 id="operational-notes">Operational notes</h2>
+<ul>
+<li>The API does not apply distributed rate limiting and has no request idempotency keys for secret writes (dynamic credential operations do require them). Apply rate limits at your ingress.</li>
+<li>Request logs never include request bodies.</li>
+<li>Use the <code>request_id</code> in an error to find the matching server log line.</li>
+</ul>
+
+        <div class="doc-pagination"><a href="audit.html"><span>Previous</span><strong>← Audit log</strong></a><a class="next" href="cli.html"><span>Next</span><strong>Command line →</strong></a></div>
+      </main>
+    </div>
+    <footer class="rg-footer">
+  <div class="rg-footer-inner">
+    <div class="rg-foot-brand">
+      <a class="brand" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="112" height="47" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="112" height="47" /></a>
+      <p>ANUBIS Secrets Management &amp; KMS, HORUS PKI &amp; Certificate Management, and OSIRIS Observability.</p>
+      <a class="rg-foot-cta" href="quickstart.html">Run it locally <span aria-hidden="true">→</span></a>
+    </div>
+    <nav class="rg-foot-cols" aria-label="Footer">
+      <div><h4>Product</h4><a href="https://rivergate.dev/#anubis">ANUBIS</a><a href="https://rivergate.dev/#horus">HORUS</a><a href="https://rivergate.dev/#osiris">OSIRIS</a><a href="https://rivergate.dev/#deliver">Integrations</a></div>
+      <div><h4>Documentation</h4><a href="quickstart.html">Quickstart</a><a href="concepts.html">Core concepts</a><a href="api.html">REST API</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="deployment.html">Deployment</a><a href="security.html">Security model</a></div>
+      <div><h4>Repositories</h4><a href="https://github.com/rivergate-dev/rivergate">Core platform ↗</a><a href="https://github.com/rivergate-dev/rivergate-cli">CLI ↗</a><a href="https://github.com/rivergate-dev/rivergate-sdk-go">SDKs ↗</a><a href="https://github.com/rivergate-dev/rivergate-api-spec">API Specification ↗</a><a href="https://github.com/rivergate-dev/rivergate-terraform-provider">Terraform Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-pulumi-provider">Pulumi Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-anubis-operator">ANUBIS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-horus-operator">HORUS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-helm">Helm charts ↗</a><a href="https://github.com/rivergate-dev/rivergate-deployment">Deployment ↗</a></div>
+    </nav>
+  </div>
+  <div class="rg-footer-bar"><span>© 2026 Rivergate</span><span>Released under the Apache-2.0 license</span><a href="#top" class="rg-top">Back to top ↑</a></div>
+</footer>
+    <script src="docs.js" defer></script>
+  </body>
+</html>

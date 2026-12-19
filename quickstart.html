@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F5F7EF" />
+    <meta name="description" content="Run Rivergate locally with Docker Compose, complete first-run browser setup and create and read an encrypted secret." />
+    <link rel="canonical" href="https://docs.rivergate.dev/quickstart.html" />
+    <link rel="icon" type="image/svg+xml" href="rivergate-icon.svg" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <title>Quickstart — Rivergate docs</title>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="docs-site-header">
+      <a class="docs-lockup" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="142" height="60" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="142" height="60" /></a>
+      <nav class="docs-header-nav" aria-label="Main navigation"><a href="https://rivergate.dev/">Home</a><a href="index.html" aria-current="page">Docs</a><a href="https://github.com/rivergate-dev/rivergate" class="docs-github">GitHub <span aria-hidden="true">↗</span></a><button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+    </header>
+    <div class="docs-layout">
+      <nav class="docs-sidebar" aria-label="Documentation navigation"><p class="sidebar-label">Get started</p><a href="index.html">Overview</a><a href="quickstart.html" aria-current="page">Quickstart</a><p class="sidebar-label">Concepts</p><a href="concepts.html">Core concepts</a><a href="authentication.html">Authentication</a><a href="secrets.html">Secrets and access</a><a href="keys.html">Keys and encryption</a><a href="rotation.html">Rotation and credentials</a><a href="audit.html">Audit log</a><p class="sidebar-label">Build</p><a href="api.html">REST API</a><a href="cli.html">Command line</a><a href="sdk.html">SDKs</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="iac.html">Infrastructure as code</a><p class="sidebar-label">Operate</p><a href="deployment.html">Deployment</a><a href="observability.html">Observability</a><a href="recovery.html">Backup and recovery</a><p class="sidebar-label">Security</p><a href="security.html">Security model</a></nav>
+      <main class="docs-main" id="main">
+        <p class="breadcrumbs"><a href="https://rivergate.dev/">Rivergate</a> / <a href="index.html">Docs</a> / Get started / Quickstart</p>
+        <h1>Quickstart</h1>
+        <p class="lead">Run PostgreSQL and Valkey in containers, run Rivergate from source, then complete first-run setup and create an encrypted secret.</p>
+        
+<div class="doc-callout warning"><strong>Developer workflow</strong><p>The development Compose file starts PostgreSQL and Valkey only. API, worker and dashboard run directly from source. For the customer Compose package or Helm distribution, see <a href="deployment.html">Deployment</a>.</p></div>
+
+<h2 id="what-you-will-have-at-the-end">What you will have at the end</h2>
+<ul>
+<li>PostgreSQL and Valkey in containers, with API, worker and dashboard running locally from source.</li>
+<li>An initial Super Admin, first organization and access policy created by the browser setup wizard.</li>
+<li>A project and environment holding an encrypted secret you can read back.</li>
+</ul>
+
+<h2 id="requirements">Requirements</h2>
+<ul>
+<li>Docker Engine with Docker Compose v2.</li>
+<li>Go 1.27, Node.js 26, npm, Git, <code>make</code> and OpenSSL.</li>
+<li>An OIDC provider only if you want to configure federated sign-in after local setup.</li>
+</ul>
+
+<h2 id="1-get-the-repositories">1. Get the repositories</h2>
+<p>The local source workflow expects the application and deployment repositories to sit side by side. Create a parent directory and clone them into it.</p>
+<pre data-lang="sh"><code>mkdir rivergate-local &amp;&amp; cd rivergate-local
+git clone https://github.com/rivergate-dev/rivergate.git
+git clone https://github.com/rivergate-dev/rivergate-deployment.git
+# Optional, for the command line client:
+git clone https://github.com/rivergate-dev/rivergate-sdk-go.git
+git clone https://github.com/rivergate-dev/rivergate-cli.git</code></pre>
+
+<h2 id="2-start-dependencies">2. Start development dependencies</h2>
+<pre data-lang="sh"><code>make -C rivergate-deployment setup
+make -C rivergate-deployment up</code></pre>
+<p>This creates ignored development credentials and first-use keys, then starts only PostgreSQL and Valkey. Nothing sensitive is printed. Local state is stored under <code>rivergate-deployment/.dev/secrets</code> (git-ignored):</p>
+<ul>
+<li>random PostgreSQL and cache passwords;</li>
+<li>a versioned AES-256 <strong>root key</strong> in <code>root-keys/</code>;</li>
+<li>a separate Ed25519 <strong>audit signing key</strong>.</li>
+</ul>
+<p>Run migrations and initialize installation metadata, then start the API and worker in separate terminals:</p>
+<pre data-lang="sh"><code>make -C rivergate-deployment bootstrap
+make -C rivergate-deployment api
+make -C rivergate-deployment worker</code></pre>
+<p>Start the dashboard in another terminal. Vite supports hot reload:</p>
+<pre data-lang="sh"><code>make -C rivergate-deployment dashboard</code></pre>
+<p>Check API health:</p>
+<pre data-lang="sh"><code>curl -fsS http://127.0.0.1:8080/health/live
+curl -fsS http://127.0.0.1:8080/health/ready</code></pre>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Service</th><th>Address</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Dashboard</td><td><code>http://127.0.0.1:5173</code></td><td>Vite development server with hot reload.</td></tr>
+<tr><td>API</td><td><code>http://127.0.0.1:8080</code></td><td>REST API, sign-in and OIDC callbacks.</td></tr>
+<tr><td>Liveness</td><td><code>/health/live</code></td><td>The process responds.</td></tr>
+<tr><td>Readiness</td><td><code>/health/ready</code></td><td>PostgreSQL and Valkey are reachable.</td></tr>
+<tr><td>OpenAPI</td><td><code>/openapi.yaml</code></td><td>The canonical API contract.</td></tr>
+</tbody></table></div>
+<p>The Go API and worker run on the host and expose local metrics listeners. See <a href="observability.html">Observability</a>.</p>
+
+<h2 id="3-complete-first-run-setup">3. Complete first-run setup</h2>
+<p>Open <code>http://127.0.0.1:5173</code>. On a fresh installation, the browser wizard creates the initial local Super Admin, first organization, explicit owner binding and access policy. Review the setup and activate the installation. Choose and keep the password securely; Rivergate stores only its Argon2id verifier.</p>
+<p>The setup session is installation-scoped and expires after 30 minutes. After activation, setup is permanently closed for that installation and the normal sign-in page appears. Sign in with the administrator account you created.</p>
+<div class="doc-callout"><strong>Protect a fresh installation</strong><p>Keep the uninitialized service on a trusted network until setup is complete. The first reachable operator can claim the initial setup session.</p></div>
+
+<h2 id="4-configure-oidc-optional">4. Configure OIDC (optional)</h2>
+<p>Local administrator sign-in works without an identity provider. To add federated sign-in, configure an OIDC provider from the Server Console. Use the exact issuer, client ID, client secret and callback URL registered with your provider. Rivergate encrypts the client secret at rest. Sign in through OIDC, then explicitly grant the verified identity system-administrator access if needed; Rivergate does not grant access by email alone. See <a href="authentication.html">Authentication</a> for provider setup and identity mapping.</p>
+
+<h2 id="5-create-an-organization-and-your-first-secret">5. Create your first secret</h2>
+<p>The setup wizard created your first organization and owner binding.</p>
+<ol>
+<li>Select the first <strong>organization</strong> created during setup. Your initial identity is its owner.</li>
+<li>Create a <strong>project</strong> and an <strong>environment</strong> such as <code>production</code>.</li>
+<li>Create a <strong>secret</strong>: choose a name and type, enter the value, and save. Version 1 is created and encrypted before it reaches PostgreSQL.</li>
+<li>Open the secret and use the explicit <strong>reveal</strong> action. The read is recorded in the audit log before the value is shown.</li>
+</ol>
+<div class="doc-callout"><strong>System administrator is not secret access</strong><p>The system administrator role manages identities only. Reading a secret value requires an organization or scoped role such as <code>owner</code> or <code>secret_reader</code>. See <a href="secrets.html#roles-and-permissions">roles and permissions</a>.</p></div>
+
+<h2 id="6-read-the-secret-from-the-command-line">6. Read the secret from the command line</h2>
+<p>The CLI authenticates with a personal API token. Issue one from your signed-in browser session as described in <a href="api.html#create-a-personal-token">REST API</a>, then:</p>
+<pre data-lang="sh"><code>make -C rivergate-cli build
+# macOS clipboard example; use your clipboard tool on Linux
+pbpaste | ./rivergate-cli/bin/rivergate auth login --url http://127.0.0.1:8080
+./rivergate-cli/bin/rivergate org list
+./rivergate-cli/bin/rivergate secret get ORG_ID PROJECT_ID ENVIRONMENT_ID SECRET_ID</code></pre>
+<p>Piping the token keeps it out of your shell history. See <a href="cli.html">Command line</a> for the full command set.</p>
+
+<h2 id="stop-and-reset">Stop and reset</h2>
+<pre data-lang="sh"><code>make -C rivergate-deployment down
+# To remove disposable database/cache volumes:
+make -C rivergate-deployment reset-data</code></pre>
+<p>Database volumes persist across restarts. Resetting removes development data but leaves local key files. <strong>Do not</strong> delete <code>.dev/secrets</code> while keeping a database volume: the root key is required to decrypt what the database holds.</p>
+
+<h2 id="troubleshooting">Troubleshooting</h2>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Symptom</th><th>Likely cause</th></tr></thead>
+<tbody>
+<tr><td><code>/health/ready</code> is not ready</td><td>PostgreSQL or Redis is still starting. Redis is required — sign-in flows and readiness depend on it.</td></tr>
+<tr><td>OIDC sign-in loops or fails at the callback</td><td>The callback URL registered with your provider differs from the one Rivergate presents, or <code>localhost</code> and <code>127.0.0.1</code> were mixed.</td></tr>
+<tr><td>Signed in, but nothing is visible</td><td>The identity is authenticated but unmapped. Grant it a role; email does not link identities outside the initial verified-email handoff.</td></tr>
+<tr><td>Decryption errors after a reset</td><td>The root key in <code>.dev/secrets/root-keys</code> no longer matches the database. Restore the original key directory.</td></tr>
+</tbody></table></div>
+
+<h2 id="next-steps">Next steps</h2>
+<div class="doc-cards">
+  <a class="doc-card" href="concepts.html"><span class="card-kicker">Learn</span><strong>Core concepts</strong><p>The tenant model and how access is decided.</p></a>
+  <a class="doc-card" href="kubernetes.html"><span class="card-kicker">Deliver</span><strong>Kubernetes Operator</strong><p>Sync a secret into a cluster with workload identity.</p></a>
+</div>
+
+        <div class="doc-pagination"><a href="index.html"><span>Previous</span><strong>← Overview</strong></a><a class="next" href="concepts.html"><span>Next</span><strong>Core concepts →</strong></a></div>
+      </main>
+    </div>
+    <footer class="rg-footer">
+  <div class="rg-footer-inner">
+    <div class="rg-foot-brand">
+      <a class="brand" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="112" height="47" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="112" height="47" /></a>
+      <p>ANUBIS Secrets Management &amp; KMS, HORUS PKI &amp; Certificate Management, and OSIRIS Observability.</p>
+      <a class="rg-foot-cta" href="quickstart.html">Run it locally <span aria-hidden="true">→</span></a>
+    </div>
+    <nav class="rg-foot-cols" aria-label="Footer">
+      <div><h4>Product</h4><a href="https://rivergate.dev/#anubis">ANUBIS</a><a href="https://rivergate.dev/#horus">HORUS</a><a href="https://rivergate.dev/#osiris">OSIRIS</a><a href="https://rivergate.dev/#deliver">Integrations</a></div>
+      <div><h4>Documentation</h4><a href="quickstart.html">Quickstart</a><a href="concepts.html">Core concepts</a><a href="api.html">REST API</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><a href="deployment.html">Deployment</a><a href="security.html">Security model</a></div>
+      <div><h4>Repositories</h4><a href="https://github.com/rivergate-dev/rivergate">Core platform ↗</a><a href="https://github.com/rivergate-dev/rivergate-cli">CLI ↗</a><a href="https://github.com/rivergate-dev/rivergate-sdk-go">SDKs ↗</a><a href="https://github.com/rivergate-dev/rivergate-api-spec">API Specification ↗</a><a href="https://github.com/rivergate-dev/rivergate-terraform-provider">Terraform Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-pulumi-provider">Pulumi Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-anubis-operator">ANUBIS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-horus-operator">HORUS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-helm">Helm charts ↗</a><a href="https://github.com/rivergate-dev/rivergate-deployment">Deployment ↗</a></div>
+    </nav>
+  </div>
+  <div class="rg-footer-bar"><span>© 2026 Rivergate</span><span>Released under the Apache-2.0 license</span><a href="#top" class="rg-top">Back to top ↑</a></div>
+</footer>
+    <script src="docs.js" defer></script>
+  </body>
+</html>

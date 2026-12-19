@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F5F7EF" />
+    <meta name="description" content="HORUS PKI with protected CA signing, certificate lifecycle, ACME, EST enrollment, revocation, discovery and Kubernetes renewal." />
+    <link rel="canonical" href="https://docs.rivergate.dev/horus.html" />
+    <link rel="icon" type="image/svg+xml" href="rivergate-icon.svg" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <title>HORUS — PKI &amp; Certificate Management — Rivergate docs</title>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="docs-site-header">
+      <a class="docs-lockup" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="142" height="60" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="142" height="60" /></a>
+      <nav class="docs-header-nav" aria-label="Main navigation"><a href="https://rivergate.dev/">Home</a><a href="index.html" aria-current="page">Docs</a><a href="https://github.com/rivergate-dev/rivergate" class="docs-github">GitHub <span aria-hidden="true">↗</span></a><button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+    </header>
+    <div class="docs-layout">
+      <nav class="docs-sidebar" aria-label="Documentation navigation"><p class="sidebar-label">Get started</p><a href="index.html">Overview</a><a href="quickstart.html">Quickstart</a><p class="sidebar-label">Concepts</p><a href="concepts.html">Core concepts</a><a href="authentication.html">Authentication</a><a href="secrets.html">Secrets and access</a><a href="keys.html">Keys and encryption</a><a href="rotation.html">Rotation and credentials</a><a href="audit.html">Audit log</a><p class="sidebar-label">Build</p><a href="api.html">REST API</a><a href="cli.html">Command line</a><a href="sdk.html">Go SDK</a><a href="horus.html" aria-current="page">HORUS PKI</a><a href="kubernetes.html">Kubernetes Operator</a><p class="sidebar-label">Operate</p><a href="deployment.html">Deployment</a><a href="observability.html">Observability</a><a href="recovery.html">Backup and recovery</a><p class="sidebar-label">Security</p><a href="security.html">Security model</a></nav>
+      <main class="docs-main" id="main">
+        <p class="breadcrumbs"><a href="https://rivergate.dev/">Rivergate</a> / <a href="index.html">Docs</a> / Build / HORUS PKI</p>
+        <h1>HORUS — PKI &amp; Certificate Management</h1>
+        <p class="lead">HORUS owns CA policy and certificate lifecycle. ANUBIS authorizes protected signing operations and uses CA keys without returning their private material to HORUS.</p>
+
+        <div class="doc-callout"><strong>Key boundary</strong><p>HORUS stores an opaque ANUBIS key reference and public certificate material. CA private keys are encrypted in ANUBIS and used through the signing interface.</p></div>
+
+        <h2 id="capabilities">Capabilities</h2>
+        <ul>
+          <li>ECDSA P-256 and ML-DSA root/intermediate authorities, offline-root ceremonies and policy constraints.</li>
+          <li>CSR validation and policy-driven X.509 certificate issuance, renewal, inventory and revocation.</li>
+          <li>Signed CRLs and OCSP for managed authorities, with ML-DSA OCSP responses for compatible clients.</li>
+          <li>Audited intermediate/root rollover and CA compromise recovery.</li>
+          <li>ACME directories with Cloudflare, Route 53, Google Cloud DNS and Azure DNS, HTTP-01 or TLS-ALPN-01.</li>
+          <li>Kubernetes TLS Secret issuance, renewal, deployment status and optional endpoint discovery.</li>
+          <li>External CA public-certificate import and EST simpleenroll.</li>
+        </ul>
+
+        <h2 id="certificate-authorities">Certificate authorities</h2>
+        <p>Create ECDSA P-256 or ML-DSA-44/65/87 root and intermediate authorities under a project. Keys can use ANUBIS-protected storage or a configured PKCS#11 token. Issuer policy can constrain DNS suffixes, IP CIDRs, email domains, extended key usage and maximum certificate lifetime. Offline-root ceremonies keep the root key outside Rivergate while HORUS generates the protected intermediate key and CSR.</p>
+        <p>Intermediate and root rollover, key destruction and CA compromise recovery are audited lifecycle actions. Root rollover creates an independent replacement trust anchor; it does not cross-sign or rewrite existing chains. Administrators distribute the new trust anchor to relying parties and plan certificate renewal separately.</p>
+        <p>The Go SDK and HORUS dashboard create and manage authorities. The API group begins at <code>/api/v1/organizations/{organization}/projects/{project}/certificate-authorities</code>. Set <code>PUBLIC_BASE_URL</code> to the reachable API origin so certificates can include HORUS CRL and OCSP URLs.</p>
+
+        <h2 id="issue-renew-revoke">Issue, renew and revoke</h2>
+        <p>Applicants generate and retain their private key, then submit a PEM-encoded CSR. HORUS validates its signature, requested subject alternative names and certificate purpose against the issuing CA policy. ANUBIS signs the certificate through its protected signing operation. The private key is never uploaded to Rivergate.</p>
+        <p>Renewal creates a replacement certificate and marks the previous record as superseded. Superseded certificates are not automatically revoked; revoke them explicitly when immediate invalidation is needed. Revocation updates the inventory and refreshes the signed CRL and OCSP status.</p>
+
+        <h2 id="acme-dns">ACME and external enrollment</h2>
+        <ol>
+          <li>Create an ACME account at Let's Encrypt or an explicitly allowlisted HTTPS ACME directory.</li>
+          <li>Configure a DNS provider using credentials stored as an ANUBIS secret, or select HTTP-01/TLS-ALPN-01 where the public challenge listener is reachable.</li>
+          <li>Request or renew a certificate. HORUS validates the returned chain, retries challenge operations, and removes DNS challenge records.</li>
+        </ol>
+        <p>DNS-01 supports Cloudflare, Route 53, Google Cloud DNS and Azure DNS. The API needs outbound HTTPS to the selected directory and provider APIs, plus DNS resolution for propagation checks. Staging certificates are not publicly trusted. External CA public certificates can be imported and EST simpleenroll can request leaf certificates; issuer-specific revocation and external status publication remain provider integrations.</p>
+
+        <h2 id="kubernetes">Kubernetes automation</h2>
+        <p>Apply a <code>RivergateCertificate</code> custom resource in the Operator's watched namespace. It can reference an internal CA or an ACME account and DNS provider. The Operator generates a P-256 leaf key and CSR in the cluster, writes the returned chain and key to a namespaced TLS Secret, retries failed renewal, and reports deployment status. An opt-in discovery loop registers TLS endpoints from namespace Ingresses and LoadBalancer/ExternalName Services. The key does not enter the custom resource or its status.</p>
+
+        <h2 id="limitations">Current boundaries</h2>
+        <ul>
+          <li>Direct AWS, Google Cloud and Azure account inventory is not included; discovery reads Kubernetes endpoint metadata and scans registered TLS endpoints.</li>
+          <li>EST does not define a general revocation operation. External CA revocation and that CA's CRL/OCSP publication require issuer-specific integration.</li>
+          <li>ML-DSA OCSP requires a relying-party client that understands its signature OID. SLH-DSA issuance remains disabled pending an X.509 parser and full chain validation path.</li>
+          <li>Hybrid migration uses separate classical and post-quantum chains; HORUS does not define a composite certificate profile.</li>
+        </ul>
+        <p>See the core repository's <a href="https://github.com/rivergate-dev/rivergate/blob/main/docs/operations/horus-pki.md">HORUS operations guide</a> for authorization roles, API examples and deployment procedures.</p>
+
+        <div class="doc-pagination"><a href="sdk.html"><span>Previous</span><strong>← Go SDK</strong></a><a class="next" href="kubernetes.html"><span>Next</span><strong>Kubernetes Operator →</strong></a></div>
+      </main>
+    </div>
+    <footer class="rg-footer">
+      <div class="rg-footer-inner">
+        <div class="rg-foot-brand"><a class="brand" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="112" height="47" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="112" height="47" /></a><p>ANUBIS Secrets Management &amp; KMS, HORUS PKI &amp; Certificate Management, and OSIRIS Observability.</p><a class="rg-foot-cta" href="quickstart.html">Run it locally <span aria-hidden="true">→</span></a></div>
+        <nav class="rg-foot-cols" aria-label="Footer"><div><h4>Product</h4><a href="https://rivergate.dev/#anubis">ANUBIS</a><a href="https://rivergate.dev/#horus">HORUS</a><a href="https://rivergate.dev/#osiris">OSIRIS</a></div><div><h4>Documentation</h4><a href="quickstart.html">Quickstart</a><a href="api.html">REST API</a><a href="sdk.html">Go SDK</a><a href="kubernetes.html">Kubernetes Operator</a><a href="recovery.html">Backup and recovery</a></div><div><h4>Repositories</h4><a href="https://github.com/rivergate-dev/rivergate">Core platform ↗</a><a href="https://github.com/rivergate-dev/rivergate-sdk-go">SDKs ↗</a><a href="https://github.com/rivergate-dev/rivergate-api-spec">API Specification ↗</a><a href="https://github.com/rivergate-dev/rivergate-terraform-provider">Terraform Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-pulumi-provider">Pulumi Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-anubis-operator">ANUBIS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-horus-operator">HORUS Operator ↗</a></div></nav>
+      </div>
+      <div class="rg-footer-bar"><span>© 2026 Rivergate</span><span>Released under the Apache-2.0 license</span><a href="#top" class="rg-top">Back to top ↑</a></div>
+    </footer>
+    <script src="docs.js" defer></script>
+  </body>
+</html>

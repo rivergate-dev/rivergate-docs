@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://docs.rivergate.dev/</loc></url>
+  <url><loc>https://docs.rivergate.dev/quickstart.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/concepts.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/authentication.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/secrets.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/keys.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/rotation.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/audit.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/api.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/cli.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/sdk.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/iac.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/horus.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/kubernetes.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/deployment.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/observability.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/recovery.html</loc></url>
+  <url><loc>https://docs.rivergate.dev/security.html</loc></url>
+</urlset>

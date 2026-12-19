@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F5F7EF" />
+    <meta name="description" content="Use the Rivergate ANUBIS Kubernetes Secret Operator, ANUBIS CSI provider, and HORUS certificate Operator with workload identity." />
+    <link rel="canonical" href="https://docs.rivergate.dev/kubernetes.html" />
+    <link rel="icon" type="image/svg+xml" href="rivergate-icon.svg" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <title>Kubernetes integrations — Rivergate docs</title>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="docs-site-header">
+      <a class="docs-lockup" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="142" height="60" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="142" height="60" /></a>
+      <nav class="docs-header-nav" aria-label="Main navigation"><a href="https://rivergate.dev/">Home</a><a href="index.html" aria-current="page">Docs</a><a href="https://github.com/rivergate-dev/rivergate" class="docs-github">GitHub <span aria-hidden="true">↗</span></a><button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+    </header>
+    <div class="docs-layout">
+      <nav class="docs-sidebar" aria-label="Documentation navigation"><p class="sidebar-label">Get started</p><a href="index.html">Overview</a><a href="quickstart.html">Quickstart</a><p class="sidebar-label">Concepts</p><a href="concepts.html">Core concepts</a><a href="authentication.html">Authentication</a><a href="secrets.html">Secrets and access</a><a href="keys.html">Keys and encryption</a><a href="rotation.html">Rotation and credentials</a><a href="audit.html">Audit log</a><p class="sidebar-label">Build</p><a href="api.html">REST API</a><a href="cli.html">Command line</a><a href="sdk.html">Go SDK</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html" aria-current="page">Kubernetes integrations</a><p class="sidebar-label">Operate</p><a href="deployment.html">Deployment</a><a href="observability.html">Observability</a><a href="recovery.html">Backup and recovery</a><p class="sidebar-label">Security</p><a href="security.html">Security model</a></nav>
+      <main class="docs-main" id="main">
+        <p class="breadcrumbs"><a href="https://rivergate.dev/">Rivergate</a> / <a href="index.html">Docs</a> / Build / Kubernetes integrations</p>
+        <h1>Kubernetes integrations</h1>
+        <p class="lead">Rivergate provides an ANUBIS Operator for Kubernetes Secret synchronization, an ANUBIS CSI provider for mounting values directly into Pods, and a HORUS Operator for certificate lifecycle.</p>
+        
+<h2 id="how-it-works">ANUBIS Kubernetes Secret synchronization</h2>
+<p>The Operator is a standalone API client built on controller-runtime. It never touches PostgreSQL, never evaluates policy locally, and never places source values or credentials in custom resources, status or logs.</p>
+<pre><code>Operator Pod ── projected ServiceAccount JWT ──▶ Rivergate  (token exchange, audited)
+             ◀── 5-minute opaque token ─────────
+             ── GET secret value (policy-checked, audited) ─▶
+             ──▶ writes a Kubernetes Secret in its own namespace</code></pre>
+<ol>
+<li>You declare a <code>RivergateStore</code> (which Rivergate cluster identity to use) and a <code>RivergateSecret</code> (which secret to sync, and where to put it).</li>
+<li>The Operator exchanges its projected ServiceAccount JWT for a five-minute Rivergate token.</li>
+<li>It reads only the exact secret named, which Rivergate authorizes and audits.</li>
+<li>It writes the value into the target Kubernetes Secret and records the source version and sync time in status.</li>
+<li>It refreshes on your interval and skips writes when the version has not changed.</li>
+</ol>
+
+<h2 id="csi-provider">ANUBIS CSI provider</h2>
+<p>The provider source, build, CI, and image releases live in the separate <a href="https://github.com/rivergate-dev/rivergate-anubis-csi-provider">rivergate-anubis-csi-provider repository</a>. The provider Helm chart is maintained in the <a href="https://github.com/rivergate-dev/rivergate-helm">rivergate-helm repository</a>.</p>
+<p>The Secrets Store CSI Driver asks the Rivergate provider to retrieve values for a mounted volume. The driver passes the mounting Pod’s short-lived ServiceAccount token with the <code>rivergate</code> audience; Rivergate checks that exact workload mapping and policy on every read. Values are mounted as files on the Pod’s CSI volume. The provider does not create Kubernetes Secrets or read ServiceAccounts through the Kubernetes API.</p>
+
+<h2 id="workload-identity">Workload identity</h2>
+<p>Trust is established explicitly, in Rivergate, by a system administrator. Nothing in a custom resource can grant or widen access.</p>
+<h3 id="1-trust-the-cluster">1. Trust the cluster</h3>
+<p>Register the cluster’s exact ServiceAccount issuer, an HTTPS JWKS URL and the audience the chart uses. Updating trust revokes tokens previously issued for that cluster.</p>
+<pre data-lang="sh"><code>PUT /auth/workload/clusters/production-cluster
+{
+  "issuer": "https://oidc.kube.example.com",
+  "jwks_url": "https://oidc.kube.example.com/keys.json",
+  "audience": "rivergate"
+}</code></pre>
+<p>Rivergate fetches the JWKS only over HTTPS, does not follow redirects, caps the response size, caches signing keys for five minutes, and fails closed on any invalid, expired or wrongly scoped token. It validates the JWT itself and does not use Kubernetes TokenReview.</p>
+
+<p>The <a href="https://github.com/rivergate-dev/rivergate/blob/main/docs/operations/local-secret-agent.md">local secret agent</a> uses the same projected-token trust and machine mapping to serve authorized reads over a private Unix socket to application containers. Use the Operator when Kubernetes Secret synchronization is useful; use the agent when a workload should read through a local socket.</p>
+
+<h3 id="2-map-the-workload-serviceaccounts">2. Map the workload ServiceAccounts</h3>
+<p>Read each ServiceAccount’s UID from the cluster, then map its exact namespace, name and UID to a machine principal. Map the ANUBIS Operator account for Kubernetes Secret synchronization, each application account that mounts CSI volumes, and the HORUS Operator account for certificate issuance.</p>
+<pre data-lang="sh"><code>kubectl -n rivergate-sync get serviceaccount rivergate-anubis-operator -o jsonpath='{.metadata.uid}'</code></pre>
+<pre data-lang="sh"><code>POST /auth/workload/clusters/production-cluster/mappings
+{
+  "namespace": "rivergate-sync",
+  "service_account_name": "rivergate-anubis-operator",
+  "service_account_uid": "UID_FROM_KUBECTL"
+}</code></pre>
+<p>Repeat with the exact ServiceAccount names and UIDs used by CSI-mounted workloads and the HORUS Operator. The response for each mapping includes its own machine <code>principal_id</code>.</p>
+
+<h3 id="3-grant-the-least-access-needed">3. Grant the least access needed</h3>
+<p>Add each machine principal to the organization with the membership-only <code>machine</code> role, which grants no actions. Grant <code>secret_reader</code> only to the exact secrets it needs. For HORUS issuance, grant the HORUS Operator the project-scoped <code>certificate_issuer</code> role.</p>
+<pre data-lang="sh"><code>POST /api/v1/organizations/ORG_ID/members
+{ "principal_id": "MACHINE_PRINCIPAL_ID", "role": "machine" }
+
+POST /api/v1/organizations/ORG_ID/policies
+{ "principal_id": "MACHINE_PRINCIPAL_ID", "scope_type": "secret", "scope_id": "SECRET_ID", "role": "secret_reader" }</code></pre>
+<p>Machine identities cannot receive organization-wide bindings, cannot become system administrators, and their tokens can only read metadata and values their scoped policies allow. Disabling a mapping or a cluster revokes active tokens.</p>
+
+<h2 id="install-the-operators">Install the ANUBIS and HORUS Operators</h2>
+<p>Install the independent charts from <code>rivergate-helm</code>. The Rivergate API origin is pinned in each Deployment — it is never read from a custom resource, so a user cannot redirect the workload token to an endpoint they control.</p>
+<pre data-lang="sh"><code>helm upgrade --install rivergate-anubis-operator rivergate/rivergate-anubis-operator \
+  --namespace rivergate-sync --create-namespace \
+  --set rivergate.serverURL=https://rivergate.example.com
+
+helm upgrade --install rivergate-horus-operator rivergate/rivergate-horus-operator \
+  --namespace rivergate-sync \
+  --set rivergate.serverURL=https://rivergate.example.com</code></pre>
+<ul>
+<li>The charts create separate ServiceAccounts, namespaced Roles and CRDs. The ANUBIS Role covers only secret-sync resources and target Secrets; the HORUS Role covers only certificate resources and target Secrets.</li>
+<li>Each Operator projects a short-lived token with the Rivergate audience and watches <strong>only its release namespace</strong>. Create custom resources and target Secrets in that same namespace.</li>
+</ul>
+
+<h2 id="mount-secrets-with-csi">Mount ANUBIS secrets with CSI</h2>
+<p>Install the Secrets Store CSI Driver separately and configure its <code>CSIDriver</code> token requests for the <code>rivergate</code> audience with <code>requiresRepublish: true</code>. Enable the driver’s rotation feature if files should refresh when Rivergate secret versions change. Then install the Rivergate provider:</p>
+<pre data-lang="sh"><code>helm upgrade --install rivergate-anubis-csi-provider rivergate/rivergate-anubis-csi-provider \
+  --namespace kube-system --create-namespace \
+  --set rivergate.serverURL=https://rivergate.example.com</code></pre>
+<p>Use a <code>SecretProviderClass</code> with <code>provider: rivergate-anubis</code>, a cluster ID, organization, project, environment, and JSON <code>objects</code> list of secret IDs and filenames. Mount it with a <code>secrets-store.csi.k8s.io</code> CSI volume. Each mounting Pod’s own ServiceAccount token is sent to the provider and checked against that identity’s Rivergate policy. The provider mounts read-only files directly and does not create Kubernetes Secrets. See the <a href="https://github.com/rivergate-dev/rivergate-helm/blob/main/charts/rivergate-anubis-csi-provider/README.md">complete provider example</a>.</p>
+
+<h2 id="custom-resource-reference">Custom resource reference</h2>
+<p>API group and version: <code>rivergate.dev/v1alpha1</code>. Store, secret-delivery and certificate resources are namespaced.</p>
+<h3 id="rivergatestore">RivergateStore</h3>
+<pre data-lang="yaml"><code>apiVersion: rivergate.dev/v1alpha1
+kind: RivergateStore
+metadata:
+  name: rivergate
+  namespace: rivergate-sync
+spec:
+  clusterID: production-cluster</code></pre>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Field</th><th>Description</th></tr></thead>
+<tbody><tr><td><code>spec.clusterID</code></td><td>The cluster identity configured in Rivergate (up to 128 characters). A store holds no URL, token or credential.</td></tr></tbody></table></div>
+
+<h3 id="rivergatesecret">RivergateSecret</h3>
+<pre data-lang="yaml"><code>apiVersion: rivergate.dev/v1alpha1
+kind: RivergateSecret
+metadata:
+  name: database-credentials
+  namespace: rivergate-sync
+spec:
+  storeRef: rivergate
+  organization: ORG_ID
+  project: payments
+  environment: production
+  secret: database-password
+  refreshInterval: 5m
+  deletionPolicy: Retain
+  target:
+    name: database-credentials
+    key: password</code></pre>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Field</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>spec.storeRef</code></td><td>Name of the <code>RivergateStore</code> in the same namespace.</td></tr>
+<tr><td><code>spec.organization</code>, <code>project</code>, <code>environment</code>, <code>secret</code></td><td>The exact secret to deliver.</td></tr>
+<tr><td><code>spec.refreshInterval</code></td><td>How often to refresh. Default <code>5m</code>; allowed range 30 seconds to 24 hours.</td></tr>
+<tr><td><code>spec.deletionPolicy</code></td><td><code>Retain</code> (default) leaves the target in place on delete. <code>Delete</code> removes it, but only if it still carries this resource’s source-UID marker.</td></tr>
+<tr><td><code>spec.target.name</code></td><td>Name of the Kubernetes Secret to write (up to 253 characters).</td></tr>
+<tr><td><code>spec.target.key</code></td><td>Key inside that Secret that receives the value (up to 253 characters).</td></tr>
+</tbody></table></div>
+
+<h3 id="rivergatecertificate">RivergateCertificate</h3>
+<pre data-lang="yaml"><code>apiVersion: rivergate.dev/v1alpha1
+kind: RivergateCertificate
+metadata:
+  name: payments-api
+  namespace: rivergate-sync
+spec:
+  storeRef: rivergate
+  organization: ORG_ID
+  project: payments
+  caID: CA_ID
+  commonName: api.payments.example.com
+  dnsNames:
+    - api.payments.example.com
+  purpose: server_auth
+  renewBefore: 720h
+  targetName: payments-api-tls
+  deletionPolicy: Retain</code></pre>
+<p>Set <code>caID</code> for an internal CA, or set <code>acmeAccountID</code> and <code>dnsProviderID</code> for ACME DNS-01. The Operator creates a P-256 private key and CSR in the cluster, writes the certificate chain and key into the namespaced TLS Secret, renews before expiry, retries failed calls and reports certificate ID, serial, expiry and conditions. The default renewal window is 30 days and can be set from 1 to 90 days. Key bytes are not stored in the custom resource or status.</p>
+
+<h3 id="optional-certificate-discovery">Optional certificate discovery</h3>
+<p>Enable <code>certificateDiscovery.enabled</code> in the <code>rivergate-horus-operator</code> chart and configure organization, project and a same-namespace <code>RivergateStore</code>. Grant the mapped machine principal the project-scoped <code>certificate_discoverer</code> role. The HORUS Operator reads namespaced Ingress and LoadBalancer/ExternalName Service metadata and status, registers TLS endpoints with HORUS, and prunes only its own stale targets. It never reads TLS Secret data. Direct cloud-account inventory is not included.</p>
+
+<h3 id="status">Status</h3>
+<p><code>RivergateSecret</code> status never contains secret values, tokens, response bodies or secret-derived hashes.</p>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>observedGeneration</code></td><td>The spec generation last reconciled.</td></tr>
+<tr><td><code>lastSyncTime</code></td><td>When the value was last delivered successfully.</td></tr>
+<tr><td><code>secretVersion</code></td><td>The Rivergate secret version currently delivered.</td></tr>
+<tr><td><code>conditions</code></td><td>Sanitized conditions describing sync health.</td></tr>
+</tbody></table></div>
+<pre data-lang="sh"><code>kubectl -n rivergate-sync get rivergatesecret database-credentials -o yaml</code></pre>
+
+<h2 id="delivery-behavior">Delivery behavior</h2>
+<ul>
+<li><strong>Refresh.</strong> The value is re-read on your interval. Unchanged versions cause no write and no rollout.</li>
+<li><strong>Ownership.</strong> The Operator refuses to overwrite an existing Secret that does not carry its own source-UID marker.</li>
+<li><strong>Outages.</strong> If Rivergate is unreachable or access is revoked, the last successfully delivered value stays in place. The condition is updated with a sanitized message, and retries use bounded exponential backoff that honors rate limits.</li>
+<li><strong>Revocation does not erase.</strong> Disabling a mapping or removing a policy stops <em>future</em> reads. A value already delivered remains in the Kubernetes Secret until you delete it. To remove it, delete the <code>RivergateSecret</code> with <code>deletionPolicy: Delete</code>, or delete the target Secret as part of your incident procedure.</li>
+<li><strong>Audit.</strong> Every delivered value is a policy-checked, audited read, and every token exchange is audited before a token is returned.</li>
+</ul>
+<div class="doc-callout warning"><strong>Kubernetes Secrets hold plaintext</strong><p>Once delivered, a value is visible to sufficiently privileged Kubernetes API, node and etcd principals. Enable encryption at rest for etcd, restrict namespace RBAC, and dedicate a namespace to the Operator and the workloads that need its Secrets. No design can hide a delivered value from a cluster administrator.</p></div>
+
+<h2 id="permissions-and-isolation">Permissions and isolation</h2>
+<ul>
+<li>The ANUBIS and HORUS Roles are separate and namespaced. Kubernetes RBAC grants each operator <code>get</code>, <code>create</code>, <code>update</code>, <code>patch</code> and <code>delete</code> on Secrets in that namespace, but not <strong>list</strong> or <strong>watch</strong>; it cannot read ServiceAccount objects or touch other namespaces. Each controller uses these permissions only for its declared targets; the Role itself is namespace-wide.</li>
+<li>Anyone who can create or edit <code>RivergateSecret</code> resources in the namespace can request delivery within the machine principal’s policy scope. Restrict that permission accordingly.</li>
+<li>Cross-namespace delivery and cluster-scoped stores are not supported.</li>
+</ul>
+<p>After installing, verify the boundaries. You need permission to impersonate the ServiceAccount.</p>
+<pre data-lang="sh"><code>kubectl auth can-i get  secrets -n rivergate-sync --as=system:serviceaccount:rivergate-sync:rivergate-anubis-operator   # yes
+kubectl auth can-i list secrets -n rivergate-sync --as=system:serviceaccount:rivergate-sync:rivergate-anubis-operator   # no
+kubectl auth can-i get  secrets -n default        --as=system:serviceaccount:rivergate-sync:rivergate-anubis-operator   # no</code></pre>
+
+<h2 id="upgrading">Upgrading</h2>
+<ol>
+<li>Upgrade the ANUBIS Operator, HORUS Operator, and CSI provider releases independently.</li>
+<li>Apply reviewed CRD changes before upgrading controller images. Helm does not upgrade CRDs installed from a chart’s <code>crds/</code> directory.</li>
+<li>Confirm existing resources keep their status and target values and that reconciliation resumes.</li>
+</ol>
+
+<h2 id="checking-it-works">Checking it works</h2>
+<ol>
+<li>Apply a store and a secret in the Operator’s namespace.</li>
+<li>Confirm the target Secret exists and the resource reports the expected <code>secretVersion</code> — without printing the value.</li>
+<li>To compare payloads safely, pipe the decoded key to <code>cmp -s</code> against a protected fixture instead of displaying it.</li>
+<li>Change the secret in Rivergate and confirm the target updates on the next interval.</li>
+<li>Disable the mapping or remove the policy, and confirm refresh stops while the last value is kept.</li>
+</ol>
+
+        <div class="doc-pagination"><a href="sdk.html"><span>Previous</span><strong>← Go SDK</strong></a><a class="next" href="deployment.html"><span>Next</span><strong>Deployment →</strong></a></div>
+      </main>
+    </div>
+    <footer class="rg-footer">
+  <div class="rg-footer-inner">
+    <div class="rg-foot-brand">
+      <a class="brand" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="112" height="47" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="112" height="47" /></a>
+      <p>ANUBIS Secrets Management &amp; KMS, HORUS PKI &amp; Certificate Management, and OSIRIS Observability.</p>
+      <a class="rg-foot-cta" href="quickstart.html">Run it locally <span aria-hidden="true">→</span></a>
+    </div>
+    <nav class="rg-foot-cols" aria-label="Footer">
+      <div><h4>Product</h4><a href="https://rivergate.dev/#anubis">ANUBIS</a><a href="https://rivergate.dev/#horus">HORUS</a><a href="https://rivergate.dev/#osiris">OSIRIS</a><a href="https://rivergate.dev/#deliver">Integrations</a></div>
+      <div><h4>Documentation</h4><a href="quickstart.html">Quickstart</a><a href="concepts.html">Core concepts</a><a href="api.html">REST API</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes integrations</a><a href="deployment.html">Deployment</a><a href="security.html">Security model</a></div>
+      <div><h4>Repositories</h4><a href="https://github.com/rivergate-dev/rivergate">Core platform ↗</a><a href="https://github.com/rivergate-dev/rivergate-cli">CLI ↗</a><a href="https://github.com/rivergate-dev/rivergate-sdk-go">SDKs ↗</a><a href="https://github.com/rivergate-dev/rivergate-api-spec">API Specification ↗</a><a href="https://github.com/rivergate-dev/rivergate-terraform-provider">Terraform Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-pulumi-provider">Pulumi Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-anubis-operator">ANUBIS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-horus-operator">HORUS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-anubis-csi-provider">ANUBIS CSI provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-helm">Helm charts ↗</a><a href="https://github.com/rivergate-dev/rivergate-deployment">Deployment ↗</a></div>
+    </nav>
+  </div>
+  <div class="rg-footer-bar"><span>© 2026 Rivergate</span><span>Released under the Apache-2.0 license</span><a href="#top" class="rg-top">Back to top ↑</a></div>
+</footer>
+    <script src="docs.js" defer></script>
+  </body>
+</html>

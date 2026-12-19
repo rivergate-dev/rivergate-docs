@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F5F7EF" />
+    <meta name="description" content="Run Rivergate with Docker Compose or Helm: topology, prerequisites, configuration reference, TLS, scaling, upgrades and networking." />
+    <link rel="canonical" href="https://docs.rivergate.dev/deployment.html" />
+    <link rel="icon" type="image/svg+xml" href="rivergate-icon.svg" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <title>Deployment — Rivergate docs</title>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="docs-site-header">
+      <a class="docs-lockup" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="142" height="60" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="142" height="60" /></a>
+      <nav class="docs-header-nav" aria-label="Main navigation"><a href="https://rivergate.dev/">Home</a><a href="index.html" aria-current="page">Docs</a><a href="https://github.com/rivergate-dev/rivergate" class="docs-github">GitHub <span aria-hidden="true">↗</span></a><button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+    </header>
+    <div class="docs-layout">
+      <nav class="docs-sidebar" aria-label="Documentation navigation"><p class="sidebar-label">Get started</p><a href="index.html">Overview</a><a href="quickstart.html">Quickstart</a><p class="sidebar-label">Concepts</p><a href="concepts.html">Core concepts</a><a href="authentication.html">Authentication</a><a href="secrets.html">Secrets and access</a><a href="keys.html">Keys and encryption</a><a href="rotation.html">Rotation and credentials</a><a href="audit.html">Audit log</a><p class="sidebar-label">Build</p><a href="api.html">REST API</a><a href="cli.html">Command line</a><a href="sdk.html">Go SDK</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes integrations</a><p class="sidebar-label">Operate</p><a href="deployment.html" aria-current="page">Deployment</a><a href="observability.html">Observability</a><a href="recovery.html">Backup and recovery</a><p class="sidebar-label">Security</p><a href="security.html">Security model</a></nav>
+      <main class="docs-main" id="main">
+        <p class="breadcrumbs"><a href="https://rivergate.dev/">Rivergate</a> / <a href="index.html">Docs</a> / Operate / Deployment</p>
+        <h1>Deployment</h1>
+        <p class="lead">Rivergate supports source development, a GHCR based Docker Compose package, and Helm on Kubernetes. The Compose deployments use separate API, worker, dashboard, PostgreSQL and Valkey services; Helm uses externally provisioned dependencies.</p>
+        
+<h2 id="topology">Topology</h2>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Component</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><strong>API</strong></td><td>Stateless; run as many replicas as you need behind a load balancer.</td></tr>
+<tr><td><strong>Worker</strong></td><td>Runs audit checkpoints, key and DEK re-encryption, lease expiry and revocation, secret retention purge, and replacement schedules. Scale and permission it independently.</td></tr>
+<tr><td><strong>Dashboard</strong></td><td>Static assets served by their own container; proxies <code>/api</code>, <code>/auth</code> and <code>/health</code> to the API so browser sessions stay same-origin.</td></tr>
+<tr><td><strong>PostgreSQL</strong></td><td>The durable store. Use a managed or externally operated instance for production.</td></tr>
+<tr><td><strong>Valkey</strong></td><td>The default Compose cache, required for readiness and short-lived single-use OIDC flow state. An external Redis-compatible service can also be configured. PostgreSQL remains authoritative for durable application records.</td></tr>
+<tr><td><strong>Key material</strong></td><td>With the local provider, root-key files are used by the bootstrap job, API and worker; the audit signing key is used by the worker only.</td></tr>
+</tbody></table></div>
+<p>Migrations are <strong>not</strong> run by API or worker startup. The Compose package runs a one-shot Rivergate bootstrap container before application services. Helm runs a pre-install and pre-upgrade bootstrap job.</p>
+
+<h2 id="docker-compose-customer">Docker Compose customer package</h2>
+<p>The customer package is published from the <a href="https://github.com/rivergate-dev/rivergate-deployment/releases">deployment releases</a>. It references versioned GHCR images. Once the packages are set to public, anonymous Docker and Podman pulls need no registry login. It includes separate API, worker, dashboard, PostgreSQL and Valkey containers, persistent volumes, health checks and first-start credential/key initialization.</p>
+<pre data-lang="sh"><code>docker pull ghcr.io/rivergate-dev/rivergate:1.0.0
+podman pull ghcr.io/rivergate-dev/rivergate:1.0.0
+# In the downloaded Compose package:
+docker compose up -d</code></pre>
+<p>The dashboard binds to loopback by default. Configure a TLS reverse proxy and public HTTPS URLs before remote access. Customer Compose startup creates its credentials and root/audit keys only on first installation, then runs bootstrap before API, worker and dashboard. Keep persistent volumes and independent backups of database and key material. A database backup alone is insufficient to recover encrypted Rivergate data.</p>
+<p>GHCR does not enforce immutable tags at the registry. The image release workflow rejects version tags already present and records digests; production deployments should use a release version and retain the corresponding digest metadata. Release tags are treated as write-once and should be protected in GitHub.</p>
+<div class="doc-callout warning"><strong>Current Compose boundary</strong><p>The package still starts bundled PostgreSQL and Valkey when external endpoints are configured; independent disablement of Compose dependencies is not implemented. Podman Compose, rootless operation, production TLS, and full backup/restore have not yet been qualified end to end.</p></div>
+
+<h2 id="local-development">Local source development</h2>
+<p>The developer Compose file starts infrastructure only. Run Go services and the dashboard directly from source so code changes do not require image builds.</p>
+<pre data-lang="sh"><code>make -C rivergate-deployment setup
+make -C rivergate-deployment up
+make -C rivergate-deployment bootstrap</code></pre>
+<p>Then run <code>make -C rivergate-deployment api</code>, <code>make -C rivergate-deployment worker</code>, and <code>make -C rivergate-deployment dashboard</code> in separate terminals. The Vite server supports hot reload. Run Go and dashboard unit tests with <code>make -C rivergate test</code>. See the <a href="quickstart.html">Quickstart</a> for the source workflow.</p>
+<p>The API image also contains <code>rivergate-secret-agent</code>, a workload-side Unix-socket helper for applications that need secret reads without the Kubernetes integrations. It currently uses Kubernetes projected service-account identity; follow the <a href="https://github.com/rivergate-dev/rivergate/blob/main/docs/operations/local-secret-agent.md">agent operations guide</a> for configuration and socket permissions.</p>
+
+<h2 id="helm-on-kubernetes">Helm on Kubernetes</h2>
+<p>Four independently versioned charts live in <code>rivergate-helm</code>:</p>
+<ul>
+<li><code>rivergate</code> — the core platform: ANUBIS, HORUS, OSIRIS, API, worker, dashboard, initialization jobs and bundled PostgreSQL/Valkey by default.</li>
+<li><code>rivergate-anubis-operator</code> — namespace-scoped synchronization into Kubernetes Secrets.</li>
+<li><code>rivergate-anubis-csi-provider</code> — mounts ANUBIS values into Pods through the Secrets Store CSI Driver.</li>
+<li><code>rivergate-horus-operator</code> — certificate issuance, renewal and optional endpoint discovery. See the <a href="horus.html">HORUS PKI guide</a> and <a href="kubernetes.html">Kubernetes integration guide</a>.</li>
+</ul>
+<p>The core chart bundles PostgreSQL and Valkey by default and can be configured to use external services. Install the Secrets Store CSI Driver separately before installing the Rivergate CSI provider; see the Kubernetes integration guide for workload token setup.</p>
+<p>Helm platform backups are <strong>disabled by default</strong>. Enabling them requires a dedicated 32-byte backup key and persistent storage shared by API and worker Pods; see <a href="recovery.html">Backup and recovery</a> before configuring it.</p>
+<div class="doc-callout warning"><strong>Review cluster readiness separately</strong><p>The charts provide an initial deployment package, not a production-readiness guarantee. They do not provide database or Redis failover, cross-region backup replication, object-storage backups or WORM audit export. Validate upgrades, networking, workload sizing, key custody and isolated recovery in your target cluster.</p></div>
+
+<h3 id="prepare">Prepare</h3>
+<ol>
+<li>Publish versioned application and dashboard images. The API image contains the API, worker, migration and <code>rivergate-secret-agent</code> binaries.</li>
+<li>Keep the bundled PostgreSQL and Valkey defaults, or provision external PostgreSQL/cache endpoints and set the matching <code>bundledPostgresql.enabled</code> or <code>bundledValkey.enabled</code> value to false.</li>
+<li>With bundled services disabled, create the external database Secret with separate runtime and migration credentials, and the external cache Secret with its configured password key.</li>
+<li>The default chart initializes root and audit signing material on retained storage. If supplying existing key material, create the configured Secrets in Rivergate's key-directory format before setting <code>keyMaterial.autoGenerate=false</code>.</li>
+<li>For a cloud KMS root-key provider, configure its key ID, region and workload identity/access separately.</li>
+<li>Decide <code>publicURL</code>, hosts, image tags, TLS ingress and any <code>host:port</code> entries for dynamic credential targets.</li>
+</ol>
+<div class="doc-callout warning"><strong>Keep secrets out of values</strong><p>Never pass passwords, root keys or audit signing keys through <code>--set</code>, values files, ConfigMaps or source control. Use Kubernetes Secrets with etcd encryption, or an external secret or CSI provider.</p></div>
+
+<h3 id="install">Install</h3>
+<pre data-lang="sh"><code>helm upgrade --install rivergate ./charts/rivergate \
+  --namespace rivergate --create-namespace \
+  --set publicURL=https://rivergate.example.com \
+  --set ingress.enabled=true \
+  --set ingress.host=rivergate.example.com \
+  --set ingress.tls.secretName=rivergate-tls</code></pre>
+<p>To review manifests first:</p>
+<pre data-lang="sh"><code>helm lint charts/rivergate
+helm template rivergate charts/rivergate --namespace rivergate</code></pre>
+
+<h3 id="what-the-chart-does">What the chart does</h3>
+<ul>
+<li>Separate ServiceAccounts for API, worker, migration and dashboard, with Kubernetes API token automount disabled.</li>
+<li>With the local root-key provider, the root-key Secret mounts into non-root init containers, which copy it into a <strong>memory-backed volume</strong> with owner-only permissions. The prepared directory is mounted read-only into the bootstrap job, API and worker; the dashboard and Operator never receive root keys. The signing key reaches the worker only. Cloud KMS providers use their configured workload identity and key settings instead of local root-key files.</li>
+<li>PostgreSQL and the selected Redis-compatible cache are internal Services when bundled. The chart does not create ingress TLS certificates; provide the referenced ingress Secret.</li>
+</ul>
+
+<h2 id="configuration-reference">Configuration reference</h2>
+<p>Configuration comes from an optional JSON file named by <code>RIVERGATE_CONFIG_FILE</code>, validated at startup. Environment variables override file values. Validation errors name fields, never values. Passwords are read from files, never inline.</p>
+<div class="doc-table-wrap"><table>
+<thead><tr><th>Setting</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>RIVERGATE_ENV</code></td><td><code>development</code>, <code>test</code> or <code>production</code>. Production tightens TLS requirements.</td></tr>
+<tr><td><code>HTTP_ADDR</code></td><td>API listen address.</td></tr>
+<tr><td><code>DASHBOARD_URL</code></td><td>Public dashboard origin; used for redirects and cookies.</td></tr>
+<tr><td><code>WORKER_HEALTH_ADDR</code> · <code>WORKER_HEALTH_URL</code></td><td>Worker health listener, and the URL the API uses to read it. The URL must be HTTPS if set; leave empty unless you front the worker with an internal TLS proxy.</td></tr>
+<tr><td><code>METRICS_ADDR</code> · <code>WORKER_METRICS_ADDR</code></td><td>Private Prometheus listeners for the API and worker.</td></tr>
+<tr><td><code>LOG_LEVEL</code> · <code>LOG_FORMAT</code></td><td>Structured logging (<code>json</code> by default).</td></tr>
+<tr><td><code>ROOT_KEY_DIR</code> · <code>ROOT_KEY_PROVIDER</code></td><td>Local root-key directory and provider selector. File-backed keys are required only with the local provider; cloud KMS uses the configured provider and workload identity.</td></tr>
+<tr><td><code>ROOT_KMS_KEY_ID</code> · <code>ROOT_KMS_KEY_VERSION</code> · <code>ROOT_KMS_AWS_REGION</code> · <code>ROOT_KMS_RETAINED_KEYS</code></td><td>External root-key provider references and AWS region, where required. Keep retained key versions available for unwrap and recovery.</td></tr>
+<tr><td><code>ANUBIS_CRYPTO_MODE</code></td><td>Secret envelope mode: <code>classical</code>, <code>post-quantum</code> or <code>hybrid</code> (default). Applies to new secret versions; stored versions retain their recorded mode.</td></tr>
+<tr><td><code>AUDIT_SIGNING_KEY_FILE</code></td><td>Ed25519 signing key for the worker.</td></tr>
+<tr><td><code>AUDIT_CHECKPOINT_INTERVAL</code></td><td>Checkpoint cadence as a Go duration. Default <code>5m</code>.</td></tr>
+<tr><td><code>DATABASE_HOST</code> · <code>DATABASE_PORT</code> · <code>DATABASE_NAME</code> · <code>DATABASE_USER</code></td><td>PostgreSQL connection.</td></tr>
+<tr><td><code>DATABASE_PASSWORD_FILE</code></td><td>Path to the password file.</td></tr>
+<tr><td><code>DATABASE_SSLMODE</code></td><td>Production requires <code>verify-ca</code> or <code>verify-full</code>.</td></tr>
+<tr><td><code>REDIS_ADDR</code> · <code>REDIS_DB</code> · <code>REDIS_TLS</code> · <code>REDIS_PASSWORD_FILE</code></td><td>Redis connection.</td></tr>
+<tr><td><code>DYNAMIC_CREDENTIAL_ALLOWED_TARGETS</code></td><td>Exact <code>host:port</code> allowlist for PostgreSQL, Redis, MongoDB and MySQL dynamic credential targets. Set on API and worker; also restrict network egress.</td></tr>
+<tr><td><code>HORUS_ACME_ALLOWED_HOSTS</code></td><td>Comma-separated HTTPS directory/EST hostname allowlist. Let's Encrypt is allowed by default.</td></tr>
+<tr><td><code>HORUS_TLS_ALPN_ADDR</code></td><td>Optional API TLS-ALPN-01 challenge listener, usually <code>:8443</code>; forward public TCP/443 to it.</td></tr>
+<tr><td><code>HORUS_CERTIFICATE_RETENTION_DAYS</code></td><td>Inactive certificate inventory retention, from 30 to 3650 days.</td></tr>
+<tr><td><code>HORUS_PKCS11_*</code></td><td>Optional PKCS#11 module path, exactly one token selector, and PIN file for HSM-backed CA keys. The module must be installed in the API and worker images.</td></tr>
+<tr><td><code>HORUS_ALERT_*</code></td><td>Optional signed HTTPS webhook and STARTTLS email expiry/revocation alerts. Provide secrets through files or Kubernetes Secret references.</td></tr>
+<tr><td><code>OSIRIS_ALERT_*</code></td><td>Optional signed HTTPS webhook and STARTTLS email delivery for OSIRIS alerts. These settings are separate from HORUS lifecycle notifications; provide credentials through protected files or Kubernetes Secrets.</td></tr>
+<tr><td><code>OSIRIS_DEPENDENCY_CHECK_INTERVAL</code> · <code>OSIRIS_ROLLUP_INTERVAL</code> · <code>OSIRIS_ROLLUP_RETENTION_DAYS</code></td><td>Dependency probe cadence (default <code>15s</code>), rollup cadence (default <code>30s</code>) and minute/hour/day rollup retention (default <code>365</code> days).</td></tr>
+<tr><td><code>PLATFORM_BACKUP_DIR</code> · <code>PLATFORM_BACKUP_KEY_FILE</code></td><td>Private persistent backup directory and separate 32-byte backup encryption key, configured on API and worker when platform backups are enabled.</td></tr>
+<tr><td><code>PLATFORM_BACKUP_INTERVAL</code> · <code>PLATFORM_BACKUP_RETENTION</code> · <code>PLATFORM_RESTORE_DATABASE</code></td><td>Backup schedule, number of retained recovery points, and isolated empty restore database.</td></tr>
+<tr><td><code>HTTP_READ_HEADER_TIMEOUT</code> · <code>HTTP_READ_TIMEOUT</code> · <code>HTTP_WRITE_TIMEOUT</code> · <code>HTTP_IDLE_TIMEOUT</code> · <code>SHUTDOWN_TIMEOUT</code></td><td>Server timeouts as Go durations.</td></tr>
+</tbody></table></div>
+<p>An example file is <a href="https://github.com/rivergate-dev/rivergate/blob/main/config.example.json">config.example.json</a>.</p>
+
+<h2 id="database">Database</h2>
+<ul>
+<li>Run migrations with the dedicated migration credentials, using the Helm hook or <code>go run ./cmd/migrate</code> outside Kubernetes, <em>before</em> starting the API or worker.</li>
+<li>Use a restricted runtime database user for the API and worker. Rivergate does not create grants or row-level security policies for you.</li>
+<li><strong>Schema rollback is not automatic.</strong> Take a verified database backup and a root-key recovery copy before every upgrade.</li>
+<li>Size connection pools so the maximum across all replicas stays within the database’s limit with headroom.</li>
+</ul>
+
+<h2 id="scaling-and-availability">Scaling and availability</h2>
+<ul>
+<li>API replicas are stateless and share PostgreSQL, Redis and key-provider access. Add replicas for throughput and availability.</li>
+<li>The worker’s state transitions are idempotent and checkpointed in PostgreSQL, so a restart resumes where it stopped. Keep it running: lease expiry and revocation depend on it.</li>
+<li>Use <strong>readiness</strong> to keep unhealthy replicas out of service and <strong>liveness</strong> to detect stuck processes. Avoid readiness settings that restart pods on a brief dependency blip.</li>
+<li>During a database or Redis failover, expect temporary dependency errors. Rivergate does not acknowledge reads whose audit is uncertain.</li>
+<li>Set termination grace long enough to drain requests.</li>
+</ul>
+
+<h2 id="networking-and-tls">Networking and TLS</h2>
+<ul>
+<li>Terminate TLS at the public URL. Use verified TLS for PostgreSQL and Redis.</li>
+<li>Do <strong>not</strong> expose the metrics listeners or the worker health listener publicly. Metrics endpoints are unauthenticated: scrape them only from an authorized monitoring namespace.</li>
+<li>Restrict API and worker egress to PostgreSQL, Redis, your identity provider and any allowlisted dynamic credential targets.</li>
+<li>Redact OIDC callback query strings from ingress and access logs.</li>
+</ul>
+
+<h2 id="upgrading">Upgrading</h2>
+<ol>
+<li>Back up PostgreSQL and the root-key and signing-key directories (see <a href="recovery.html">Backup and recovery</a>).</li>
+<li>Review release notes and chart values changes.</li>
+<li>Apply Operator CRD changes first if they changed (see <a href="kubernetes.html#upgrading">Operator upgrades</a>).</li>
+<li>Run <code>helm upgrade</code>; the migration job runs before the new pods.</li>
+<li>Verify readiness, sign-in, a secret read and audit integrity.</li>
+</ol>
+<p>When rotating a local root key, preserve every old version still needed to unwrap stored keys, update the root-key Secret, and roll <strong>both</strong> the API and worker pods. The key directory is copied once per pod, so a Secret update does not refresh a running pod. For AWS KMS, Google Cloud KMS or Azure Key Vault, update active and retained provider references and workload permissions through the root-key rotation procedure. See <a href="rotation.html#root-key">root key rotation</a> and the <a href="https://github.com/rivergate-dev/rivergate/blob/main/docs/operations/external-root-kms.md">external KMS guide</a>.</p>
+
+        <div class="doc-pagination"><a href="kubernetes.html"><span>Previous</span><strong>← Kubernetes integrations</strong></a><a class="next" href="observability.html"><span>Next</span><strong>Observability →</strong></a></div>
+      </main>
+    </div>
+    <footer class="rg-footer">
+  <div class="rg-footer-inner">
+    <div class="rg-foot-brand">
+      <a class="brand" href="https://rivergate.dev/" aria-label="Rivergate home"><img class="logo-dark" src="rivergate-lockup.svg" alt="Rivergate" width="112" height="47" /><img class="logo-light" src="rivergate-lockup-light.svg" alt="" width="112" height="47" /></a>
+      <p>ANUBIS Secrets Management &amp; KMS, HORUS PKI &amp; Certificate Management, and OSIRIS Observability.</p>
+      <a class="rg-foot-cta" href="quickstart.html">Run it locally <span aria-hidden="true">→</span></a>
+    </div>
+    <nav class="rg-foot-cols" aria-label="Footer">
+      <div><h4>Product</h4><a href="https://rivergate.dev/#anubis">ANUBIS</a><a href="https://rivergate.dev/#horus">HORUS</a><a href="https://rivergate.dev/#osiris">OSIRIS</a><a href="https://rivergate.dev/#deliver">Integrations</a></div>
+      <div><h4>Documentation</h4><a href="quickstart.html">Quickstart</a><a href="concepts.html">Core concepts</a><a href="api.html">REST API</a><a href="horus.html">HORUS PKI</a><a href="kubernetes.html">Kubernetes integrations</a><a href="deployment.html">Deployment</a><a href="security.html">Security model</a></div>
+      <div><h4>Repositories</h4><a href="https://github.com/rivergate-dev/rivergate">Core platform ↗</a><a href="https://github.com/rivergate-dev/rivergate-cli">CLI ↗</a><a href="https://github.com/rivergate-dev/rivergate-sdk-go">SDKs ↗</a><a href="https://github.com/rivergate-dev/rivergate-api-spec">API Specification ↗</a><a href="https://github.com/rivergate-dev/rivergate-terraform-provider">Terraform Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-pulumi-provider">Pulumi Provider ↗</a><a href="https://github.com/rivergate-dev/rivergate-anubis-operator">ANUBIS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-horus-operator">HORUS Operator ↗</a><a href="https://github.com/rivergate-dev/rivergate-helm">Helm charts ↗</a><a href="https://github.com/rivergate-dev/rivergate-deployment">Deployment ↗</a></div>
+    </nav>
+  </div>
+  <div class="rg-footer-bar"><span>© 2026 Rivergate</span><span>Released under the Apache-2.0 license</span><a href="#top" class="rg-top">Back to top ↑</a></div>
+</footer>
+    <script src="docs.js" defer></script>
+  </body>
+</html>
